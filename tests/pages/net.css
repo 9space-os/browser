@@ -1,0 +1,3 @@
+body { font-family: sans-serif; margin: 20px; background: #eef; }
+#css { background: #3a3; color: white; padding: 6px; }
+li.ok { color: #060; } li.fail { color: #c00; font-weight: bold; }

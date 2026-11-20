@@ -6,7 +6,8 @@
 # CACHE/browser/target; the stripped programs in out/amd64.
 # Needs: the tree built for amd64 (TREE), the gcc cross compiler (GCC_DIR/build), the
 # Rust toolchain's stage1 rustc (RUST_DIR) and its cargo-plan9.toml.
-# usage: ./build.sh [PACKAGE...]   (default: servoshot servoshell webfs-rs)
+# usage: ./build.sh [PACKAGE...]   (default: servoshot servoshell webfs-rs; also
+#   ipcbench, tests/ipcbench: the IPC measurement for ipc-channel's plan9 backend)
 #   JOBS (default 8): cargo's -j; the build runs under nice -n 19
 set -e
 TOP=$(cd -P "$(dirname "$0")" && pwd -P)
@@ -21,6 +22,10 @@ export PLAN9=$TREE
 export PATH=$GCC_DIR/build/$objtype/cross/bin:$PATH
 export RUSTC=$RUST_DIR/rust/build/host/stage1/bin/rustc
 export CARGO_TARGET_DIR=$CACHE/browser/target
+# temporary files of rustc, cc and the C builds on disk: /tmp is a RAM disk shared with
+# the other sessions (it ran full once while builds wrote to it)
+export TMPDIR=$CACHE/browser/tmp
+mkdir -p "$TMPDIR"
 export CARGO_TARGET_X86_64_UNKNOWN_PLAN9_LINKER=$X-gcc
 export CC_x86_64_unknown_plan9=$X-gcc CXX_x86_64_unknown_plan9=$X-g++ AR_x86_64_unknown_plan9=$X-ar
 # SpiderMonkey from these sources (mozjs/), never a prebuilt archive
@@ -61,6 +66,7 @@ for p in $pkgs; do
 	servoshell)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path servo/Cargo.toml -p servoshell --no-default-features
 			--features baked-in-resources,webgl,max_log_level,js_jit) ;;
 	webfs-rs)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path webfs-rs/Cargo.toml) ;;
+	ipcbench)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/ipcbench/Cargo.toml) ;;
 	*)	echo "build: unknown package $p" >&2; exit 2 ;;
 	esac
 	echo "build: $p (logs/build-$p.log)"

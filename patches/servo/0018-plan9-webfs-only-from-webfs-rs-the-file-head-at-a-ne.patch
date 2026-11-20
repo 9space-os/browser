@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 20 Nov 2026 17:00:19 +0100
+Subject: [PATCH] plan9: webfs only from webfs-rs: the file head at a new
+ client marks its extensions; without it every request is refused before its
+ ctl write, one error per process (another webfs would take the multi-line ctl
+ write as one url)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/net/webfs.rs | 30 ++++++++++++++++++++++++++++--
+ 1 file changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/components/net/webfs.rs b/components/net/webfs.rs
+index a447b70e790182636329af77cf6f8eb837367c5a..4c49913bb008c5362e55fe251cd9a5577256b0e7 100644
+--- a/components/net/webfs.rs
++++ b/components/net/webfs.rs
+@@ -6,8 +6,9 @@
+ //! Servo's own hyper/rustls connections. Servo does fetch's semantics above (CORS, cache,
+ //! redirects, cookies), so each request asks webfs for one exchange as it is:
+ //! `redirect off`, `cookies off` (Set-Cookie comes back in `headers`). webfs-rs' extensions
+-//! beyond webfs(4): those two ctl messages and the file `headers` (the response's headers
+-//! as they came). The transfer (TLS, HTTP/1.1 and /2, connection reuse, Content-Encoding)
++//! beyond webfs(4): those two ctl messages, a ctl write of several lines, and the file
++//! `head` (the status line and the response's headers as they came). `head` is there
++//! from the clone on and marks webfs-rs: without it Servo refuses (`webfs_rs`). The transfer (TLS, HTTP/1.1 and /2, connection reuse, Content-Encoding)
+ //! is webfs'; its answer comes decoded.
+ //!
+ //! The files are blocking: the exchange runs on tokio's blocking pool, the body is read
+@@ -46,6 +47,30 @@ fn ctl(f: &mut File, msg: &str) -> Result<(), String> {
+     f.write(msg.as_bytes()).map(|_| ()).map_err(|e| format!("{msg}: {e}"))
+ }
+ 
++/// Whether the webfs at /mnt/web has webfs-rs' extensions, asked once per process (at
++/// the first client, `dir`): only webfs-rs makes the file `head` in a client's directory.
++/// Another webfs (9front's, or a webfs-rs from before the multi-line ctl) would take the
++/// request's one ctl write as a single message: `url` with the other messages in it, a
++/// wrong URL fetched. Refused instead, with one error in the log for the whole process.
++fn webfs_rs(dir: &str) -> Result<(), String> {
++    static OK: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
++    OK.get_or_init(|| {
++        if std::fs::metadata(format!("{dir}/head")).is_ok() {
++            return Ok(());
++        }
++        let e = format!(
++            "the webfs at {WEB} is not webfs-rs (no {dir}/head): Servo's requests need \
++             webfs-rs' extensions (multi-line ctl, cookies off, redirect off, head); \
++             start webfs-rs there, or SERVO_NET=direct"
++        );
++        // to stderr too: an embedder without a logger (servoshot) would swallow it
++        eprintln!("servo: {e}");
++        log::error!("{e}");
++        Err(e)
++    })
++    .clone()
++}
++
+ fn readall(path: &str) -> Option<String> {
+     std::fs::read(path).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+ }
+@@ -73,6 +98,7 @@ fn exchange(
+     let n = ctlf.read(&mut buf).map_err(|e| format!("clone: {e}"))?;
+     let id = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+     let dir = format!("{WEB}/{id}");
++    webfs_rs(&dir)?;
+     // all of the request's messages in one write, a line each (webfs-rs beyond webfs(4)):
+     // one 9P round trip instead of one per message and header
+     let mut msg = format!("url {url}\nredirect off\ncookies off\nrequest {method}\n");

@@ -7,8 +7,17 @@
 // certificates checked against /sys/lib/tls/ca.pem, gzip and brotli decoded
 // when the caller asked for no encoding itself, cookies through webcookies(4).
 //
-// Beyond webfs(4): N/status ("200 OK"), and the ctl message "redirect off"
-// (the caller follows redirects itself: Servo's fetch).
+// Beyond webfs(4) (the browser's README.md, "webfs-rs beyond webfs(4)"):
+// - N/head, listed from the clone on: the mark of these extensions. Empty until
+//   the response, then the status line and the headers as they came, one read
+//   for the whole head. A client that needs the extensions looks for it after
+//   its clone and, without it, uses webfs(4) as it is or refuses (Servo refuses).
+// - a ctl write of several lines: each line one message (webfs(4): one message
+//   per write; "headers" keeps the rest of its write as its lines)
+// - ctl "redirect off": the caller follows redirects itself (Servo's fetch)
+// - ctl "cookies off": no cookie jar for this client; Set-Cookie stays in the
+//   headers (the caller keeps its own)
+// - N/status ("200 OK") and N/headers (the response's headers as they came)
 //
 // usage: webfs-rs [-dD] [-A useragent] [-T timeout] [-m mtpt] [-s service]
 
@@ -403,11 +412,12 @@ impl Fs {
             }
             Node::Client(c) => {
                 let c = *c;
-                let mut v = vec![Node::Ctl(c), Node::Body(c), Node::Post(c), Node::Error(c), Node::Parsed(c)];
+                // head (beyond webfs(4)) always, empty until the response: its presence tells a
+                // client (Servo) this is webfs-rs, before its first ctl write
+                let mut v = vec![Node::Ctl(c), Node::Body(c), Node::Post(c), Node::Error(c), Node::Parsed(c), Node::Head(c)];
                 if self.resp(c).is_some() {
                     v.push(Node::Status(c));
                     v.push(Node::Headers(c));
-                    v.push(Node::Head(c));
                     for (k, _) in self.headers(c) {
                         v.push(Node::Header(c, k));
                     }
@@ -1062,17 +1072,37 @@ fn main() {
         pending: Arc::new(Mutex::new(HashMap::new())),
     };
 
-    // the reader: one 9P message a read (pipes keep the writes' boundaries)
+    // the reader: 9P messages assembled by their size field. A pipe keeps a write whole
+    // only up to 64 KiB (qio's Maxatomic), and a Twrite of a full iounit is bigger: it
+    // comes in two reads.
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
     std::thread::spawn(move || {
         let mut buf = vec![0u8; MSIZE as usize + 64];
-        loop {
+        let mut acc: Vec<u8> = Vec::new();
+        'read: loop {
             match input.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    MSGIN.fetch_add(1, Relaxed);
-                    if tx.send(buf[..n].to_vec()).is_err() {
-                        break;
+                    acc.extend_from_slice(&buf[..n]);
+                    while acc.len() >= 4 {
+                        let size = u32::from_le_bytes([acc[0], acc[1], acc[2], acc[3]]) as usize;
+                        if size < 7 || size > MSIZE as usize {
+                            // not 9P: hand it on as it is (the server says "bad 9P message")
+                            let m = std::mem::take(&mut acc);
+                            MSGIN.fetch_add(1, Relaxed);
+                            if tx.send(m).is_err() {
+                                break 'read;
+                            }
+                            break;
+                        }
+                        if acc.len() < size {
+                            break;
+                        }
+                        let m: Vec<u8> = acc.drain(..size).collect();
+                        MSGIN.fetch_add(1, Relaxed);
+                        if tx.send(m).is_err() {
+                            break 'read;
+                        }
                     }
                 }
             }

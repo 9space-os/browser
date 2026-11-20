@@ -1,0 +1,28 @@
+<!DOCTYPE html><meta charset="utf-8"><title>p3b canvas2d</title>
+<body style="margin:0;background:#000"><canvas id="c" width="1920" height="1080"></canvas>
+<pre id="out" style="position:absolute;top:0;left:0;color:#fff;font:14px monospace"></pre>
+<script src="harness.js"></script><script>
+// a 2D game's load: N sprites (drawImage of a 64x64 offscreen canvas), each moving, plus a
+// clear and a score text per frame
+const c = document.getElementById('c'), g = c.getContext('2d');
+const sp = document.createElement('canvas'); sp.width = sp.height = 64;
+const sg = sp.getContext('2d');
+const gr = sg.createRadialGradient(32, 32, 4, 32, 32, 30);
+gr.addColorStop(0, '#ff0'); gr.addColorStop(0.6, '#f60'); gr.addColorStop(1, 'rgba(255,0,0,0)');
+sg.fillStyle = gr; sg.beginPath(); sg.arc(32, 32, 30, 0, 7); sg.fill();
+let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+P3B.run('canvas2d', P3B.stages('100,1000,5000,20000'), n => {
+  const a = [];
+  for (let i = 0; i < n; i++) a.push({ x: rnd() * 1856, y: rnd() * 1016, vx: rnd() * 6 - 3, vy: rnd() * 6 - 3 });
+  return a;
+}, (a, t) => {
+  g.fillStyle = '#102'; g.fillRect(0, 0, 1920, 1080);
+  for (const s of a) {
+    s.x += s.vx; s.y += s.vy;
+    if (s.x < 0 || s.x > 1856) s.vx = -s.vx;
+    if (s.y < 0 || s.y > 1016) s.vy = -s.vy;
+    g.drawImage(sp, s.x, s.y);
+  }
+  g.fillStyle = '#fff'; g.font = '24px sans-serif'; g.fillText('sprites ' + a.length + '  t ' + (t / 1000).toFixed(1), 20, 1060);
+});
+</script>

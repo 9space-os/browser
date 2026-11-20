@@ -28,12 +28,34 @@ From the feasibility study (2026-11-16/17), now on a Servo nightly. Log of the w
   the Rust toolchain's, as all of 9space's (`toolchain/rust`: `patches/crates`, `crates/`,
   its `cargo-plan9.toml`, which the build takes beside `cargo-browser.toml`).
 - `webfs-rs/`: our own (MIT).
+- `tests/`: the guest tests (`tests/guest.sh` on the host: QEMU with venus, one guest at a
+  time; `lib.rc`: the GPU driver only if none serves, webfs-rs on `/mnt/web` in a private
+  name space; `realweb.rc` the real sites, `shell.rc` servoshell in wsys) and `pages/`.
 - `compat/include`: what APE lacks for SpiderMonkey (`memalign`, `<sys/syscall.h>`,
   `intptr_t` from `<unistd.h>`), forced into C/C++ compiles; goes when APE has them.
 - `pkgconfig/`: the tree's FreeType, fontconfig and zlib for the crates' pkg-config
   probes (`@TREE@` filled in by build.sh).
 - Not in git: `CACHE/browser` (paths.env): `vendor/` (every other crate), `target/`
   (cargo's output); `out/amd64`: the programs.
+
+## webfs-rs beyond webfs(4)
+
+webfs-rs serves webfs(4)'s files and messages, and more; Servo needs all of it. This
+goes into webfs(4) itself when webfs-rs becomes the tree's webfs.
+
+- `N/head`, in every client's directory from the clone on: the mark of the
+  extensions below. Empty until the response; then the status line and the headers
+  as they came (one read for the whole head). A client that needs the extensions
+  looks for it after its clone; without it the webfs is another (9front's webfs, a
+  webfs-rs from before the extensions), and the client uses webfs(4) as it is, one
+  message per write, or refuses. Servo refuses, once per process, before its first
+  ctl write: "the webfs at /mnt/web is not webfs-rs". Otherwise its one write of
+  several lines would be taken as one `url` message, and a wrong URL fetched.
+- A ctl write of several lines: each line is one message (webfs(4): one per write;
+  `headers` still takes the rest of its write as its lines).
+- ctl `redirect off`: the client follows redirects itself.
+- ctl `cookies off`: no cookie jar for this client; `Set-Cookie` stays in the headers.
+- `N/status` (`200 OK`) and `N/headers` (the response's headers as they came).
 
 ## Building
 

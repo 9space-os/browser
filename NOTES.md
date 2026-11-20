@@ -103,6 +103,57 @@ lab's crate, checked with `diff -r`). stylo's patch applies unchanged to 53f67a4
   pointing at it; it works through the symlink; rerunning its `scripts/cargo-config.sh`
   would write the current paths.
 
+### The X1's "framing bug" of webfs-rs (2026-11-19): two builds of different days
+
+On the X1, servoshot's requests through webfs-rs came out as one URL with the
+other ctl messages in it (`…Hauptseiteredirect%20offcookies%20offrequest%20GET…`).
+Read from the X1's webfs-rs log (-d, kept with the X1 notes):
+- the client's ctl write arrives whole in one 9P Twrite, a line per message
+  (`\n` between them): nothing ran together on the way;
+- the log lines are `webfs: GET <url>` without the `+s` times: the format of
+  webfs-rs before the lab's commit 06600b5 (2026-11-17 12:41), the commit that
+  brought multi-line ctl writes. Before it a write was one message: `url` got the
+  whole rest of the write as its argument, and `Url::parse` dropped the newlines
+  (WHATWG) and encoded the spaces (`%20`): exactly the log.
+- servoshot was built after Servo's commit "webfs requests bundled" (the same
+  minute), which writes all messages at once.
+So the X1 had a webfs-rs built before the extension and a servoshot built after
+it. Today's webfs-rs splits the lines (main.rs, `write`): no fix in it for this.
+The cause, programs of different states put together by hand, is gone with this
+part: build.sh builds servoshot, servoshell and webfs-rs from one commit into
+out/amd64.
+
+Against a webfs without the extensions (9front's, an old webfs-rs) Servo's one ctl
+write fetched a wrong URL, page by page. Now (to be tested in the first guest run):
+- webfs-rs lists `head` in a client's directory from the clone on (empty until the
+  response; before, only once the response was there): webfs-rs' mark, before the
+  client's first write. 9front's webfs(4) has no file of that name. This is now part
+  of webfs-rs' interface (README.md "webfs-rs beyond webfs(4)", main.rs' header): it
+  marks all the extensions (multi-line ctl, redirect off, cookies off, N/status,
+  N/headers, N/head); a client without it uses webfs(4) as it is or refuses. To go
+  into webfs(4) with webfs-rs (phase 1).
+- Servo's webfs client asks once per process for `N/head` after its first clone and,
+  without it, refuses every request before writing ctl, with one error (stderr and
+  the log): "the webfs at /mnt/web is not webfs-rs ...".
+- tests/webfskind.rc: with webfs-rs, `head` at the clone and a page loads; with
+  9front's webfs on /mnt/web, exactly one refusal line. Without the fix that line is
+  missing (the negative check fails) and webfs fetched the wrong URL.
+
+### The guest tests (tests/, from the lab's webtest)
+
+- `lib.rc`: `gpu` starts aux/virtiogpu only if no driver serves (a `device` line in
+  `/shr/gpu/N/status`, shr(3); the tree's tests do the same): the study's scripts
+  started it unconditionally or tested the old `/dev/gpu/0/status`, so a second
+  driver came up on the same device (the open "double sleep"). `web` unmounts
+  whatever is on /mnt/web in the private name space and mounts webfs-rs of /tests:
+  the X1's 9front webfs on /mnt/web made the study's `test -e /mnt/web/clone ||`
+  skip webfs-rs.
+- `guest.sh` (host): refuses while any QEMU runs; venus as the tree's gpu tests,
+  hostmem 1G (the study: 256M too small for long pages); the CA roots of
+  distfiles.list as /sys/lib/tls/ca.pem; through the Rust toolchain's tests/guest.sh.
+- Not yet carried over: input, clipboard, net, multi-program, games, Speedometer
+  (the benchmarks are downloads: to come as distfiles).
+
 ### The crates.io crates into the Rust toolchain (2026-11-20)
 
 The user: "crates werden in toolchain/rust/crates verwaltet, das gilt auch für den
@@ -123,3 +174,172 @@ mozjs (mozjs/) and stylo's git source (patches/crates/stylo-<commit>.patch, crat
   user of that config; no package changed.
 - Checked before the toolchain's commit: Servo resolves `--locked` with the toolchain's
   new config and a cargo-browser.toml of mozjs and stylo; its Cargo.lock unchanged.
+
+### Open: the `production` profile for the CD (the user, 2026-11-20)
+
+The CD's build is to use Servo's `production` profile (servo/Cargo.toml: inherits
+`release`, `lto = true`, `codegen-units = 1`, `opt-level = "s"`). Once servoshell works:
+measure it against `release` (phase 0's profile): binary size, page-load times (the
+realweb list), build time. build.sh then gets a profile switch.
+
+### The first build's warnings in our plan9 branches (2026-11-20)
+
+- clipboard (components/servo/clipboard_delegate.rs): the plan9 backend had no
+  fallback without /dev/snarf (servoshot without a window system, a name space without
+  wsys/rio): copy and paste were lost, and `fallback_clipboard` was dead code (5
+  warnings). Now as the other backends: /dev/snarf, on its errors the in-process
+  fallback.
+- Upstream's, left: http_loader/fetch/resource_thread's devtools variables (used only
+  with the `devtools` feature, which this build leaves out; the webfs path feeds
+  devtools as hyper's does) and `create_sandbox` (only the multiprocess path).
+
+### cargo: the host's, not pinned through rustup (2026-11-20)
+
+scripts/cargo-env.sh pinned rustup to the version servo/rust-toolchain.toml names
+(RUSTUP_TOOLCHAIN=1.99.1): on a fresh host rustup would fetch exactly that cargo while
+building, or the build fails. Not needed: the compiler is the toolchain's stage1 rustc,
+cargo only resolves and drives it. Now the host's cargo, as for the tree's Rust programs
+(dist's wiki, Host-requirements: "cargo (rustup or the distribution's)"), with a check
+that it is at least Servo's version (else a clear error). Left for the distribution as a
+whole: cargo is a host tool that does not come from 9space's own sources (the tree's
+Rust build and Rust's bootstrap share that); a cargo built by toolchain/rust for the host
+would close it there.
+
+### Planned: multiprocess (`--multiprocess`), after phase 0 (2026-11-20)
+
+The user: "Mehrprozessbetrieb auch testen und bei Erfolg aktivieren". Read so far:
+- ipc-channel 0.23.1 on plan9 is its in-process backend (our crate patch, as
+  android/ios/wasi): nothing crosses a process. Servo's side is mostly there: plan9
+  takes the unsandboxed spawn (`current_exe()` + Command with the one-shot server's
+  name; our std has `current_exe()`), gaol is off.
+- Plan: an ipc-channel backend for plan9 (a crate patch, so in toolchain/rust), the
+  Windows backend's model (handles by name, not SCM_RIGHTS): channels as pipe(2)
+  (write boundaries kept, atomic up to 32 KB, larger messages in fragments); a channel
+  inside a message as a posted pipe end, by name; the one-shot server a posted entry;
+  ReceiverSet as a reader proc per receiver into crossbeam; shared memory first copied
+  (v1).
+- From the review: the entries in a private srv of the main process (its own name
+  space: #s bound privately, or shr(3)'s per-user tree), never the global /srv: the
+  later sandbox (RFNOMNT) needs no redesign and leftovers go with the process group.
+  v2 shared memory over shr(3)'s named segments (built for the GPU drivers' /shr/gpu;
+  ORCLOSE and SG_LOST answer the lifetime). Measure the proc count under -M early (one
+  page, many tabs). Acceptance: ipc-channel's own tests cross-compiled in the guest,
+  before Servo.
+- Then: servoshell/servoshot with -M on realweb pages (stability, memory, load time
+  against single-process); the default only if stable and not slower; the sandbox per
+  content process with name spaces is phase g.
+
+### Found: webfs-rs takes a pipe read for a whole 9P message (2026-11-20)
+
+webfs-rs' reader assumes "one 9P message a read (pipes keep the writes' boundaries)"
+and negotiates msize 64 KiB + 24. A pipe keeps a write whole only up to qio's
+Maxatomic, 64 KiB (sys/src/9/port/qio.c; pipe(3) says "typically 32768"): a Twrite of
+a full iounit (65536 bytes of data and 23 of header) comes in two reads, and webfs-rs
+would parse a cut message. The fix: messages assembled by their size field, not by
+the read (tests/ipcbench's server does so too).
+Correction, after the guest run: not reachable through mount(2). The kernel's mount
+driver offers msize = IOHDRSZ+32768 (sys/src/9/port/devmnt.c, MAXRPC) and webfs-rs takes
+the smaller one, so no message through a mount exceeds 32792 bytes, below Maxatomic:
+the old webfs-rs passed tests/webfsbig.rc too (the check did not fire). Only a client
+that speaks 9P to webfs-rs' /srv entry itself with msize > 64 KiB would cut a message.
+The assembly stays as robustness (the tree's ninep crate brings it as Frames);
+webfsbig.rc stays as a plain regression check (a 64 KiB write through the mount).
+
+### The IPC measurement for ipc-channel's backend (tests/ipcbench, 2026-11-20)
+
+The user asked whether the backend could be 9P (Servo's main process a file server,
+a channel a file, the sandbox nearly free). tests/ipcbench measures, between two
+processes: pipe (the baseline), relay (9P, client to server to client: content to
+content), direct (9P with the server as the peer: main and content process, one hop),
+hybrid (9P only to hand out pipes: connects/s). Each at 64 B, 1 KiB, 32 KiB (msg/s) and
+1 MiB (MB/s), one way and round trip, 1 and 8 channels. Proposed rule: pure 9P if direct
+reaches >= 50 % of the pipe at 1 KiB round trips and enough MB/s for a 60 fps page's
+display lists; else the hybrid. The user decides with the numbers (QEMU, the X1).
+
+### To do: one ninep crate (the user's rule "modular", dist 17e5c29)
+
+Code used in more than one place lives once. webfs-rs' `src/ninep.rs` is a copy of the
+tree's ui (`sys/src/cmd/ui/src/ninep.rs`); tests/ipcbench takes webfs-rs' file by
+`#[path]` (no third copy, but tied to webfs-rs). Once the tree has its crate
+`sys/src/rust/plan9/ninep` (the ui session is making it): webfs-rs and ipcbench depend
+on it by version and take it through a [patch] entry, as p9win; webfs-rs' copy goes.
+The ipc-channel plan9 backend, if it speaks 9P, takes it too.
+
+## 2026-11-20: the first guest runs on the nightly (QEMU)
+
+Build (release, nice -n 19, JOBS=8, TMPDIR on disk): from scratch 21 min 32 s
+(webfs-rs 46 s, servoshot 13 min 57 s with SpiderMonkey and the JIT, servoshell 6 min 47
+s); incremental 48 s. out/amd64, md5sum: servoshell 01fc98d83d91cbd72052d642b42cdbe8
+(155116688 B), servoshot 56c407dc021dabb9db71efc325b8df36 (147355024), webfs-rs
+d5ce014db6a41717407856e4c9e90d63, ipcbench 7fe02f1942a77f2bdaea0f9bedb37980; for the
+negative checks servoshot.before a6d17444cd600179f3cf9124e492d03c (the pref, no clipboard
+fallback), webfs-rs.before 4148f2ef7dc3f830ca53036c7cb940fb (the first build).
+
+Guest: QEMU/KVM, 4 vCPUs, 4 GB, venus hostmem 1G (tests/guest.sh). Two runs; the first
+ended after 10 min: the toolchain's guest.sh has GUEST_TIMEOUT 600 s, ours now sets 5400.
+
+### The checks
+
+| test | now | the build before (negative check) |
+|---|---|---|
+| webfskind | 4/4: head at the clone, a page through webfs-rs, refused once under 9front's webfs | – |
+| clipfallback | 2/2: readText gives back writeText's text without /dev/snarf | 1/2: `got ""` (fails, as it must) |
+| webfsbig | 3/3 | 3/3: the check does not fire (see the correction above): a regression check only |
+| shell (servoshell in wsys) | runs: "wsys has the buffers", ~10.5 ms a frame when idle | – |
+
+Seen: the refusal comes twice in servoshot's output, from eprintln and from log::error
+(servoshot has a logger; the comment saying otherwise is wrong). To do: the eprintln goes,
+the check counts the log line. servoshell: "warning: process exceeds 100 file descriptors"
+(the kernel's warning; harmless, to keep in mind).
+
+### realweb (tests/realweb.rc, 5 runs a site, Complete in s, mean (min-max))
+
+| site | QEMU now, webfs-rs | QEMU now, direct | X1 2026-11-19, direct | QEMU study 11-17, webfs-rs | Linux 4 cores |
+|---|---|---|---|---|---|
+| Wikipedia main page | 1.42 (0.64-2.57) | 1.91 (1.31-2.42) | 2.80 | 2.17 | 0.43 |
+| Wikipedia article | 1.71 (0.73-2.27) | 1.39 (0.76-1.94) | 1.70 | 1.96 | 0.53 |
+| tagesschau | 2.92 (1.50-3.97) | 3.68 (1.46-8.72) | 3.63 | 2.38 | 0.73 |
+| heise | 3.51 (2.08-4.93) | 2.49 (2.11-2.97) | 2.71 | 2.36 | 0.48 |
+| GitHub | 2.44 (1.13-4.12) | 3.76 (2.11-4.69) | 4.48 | 4.47 | 3.80 |
+| MDN | 1.68 (0.62-2.51) | 1.30 (0.59-2.03) | 1.34 | 1.61 | 0.54 |
+
+60/60 runs reached Complete, no panic. The nightly is not worse than the study's v0.8.0:
+in the same spread, faster on the Wikipedia main page and GitHub, slower on heise via
+webfs-rs (heise had 231-473 requests per run, up to twice as many). Again no consistent
+difference between webfs-rs and Servo's own network stack. One hang: wp-plan9-5 (direct)
+reached Complete at 1.95 s, but servoshot did not end; the watchdog killed it after 150 s
+(a hang at exit, once in 60: open). The X1 run of the nightly comes with phase 0's X1
+tests.
+
+### ipcbench and the decision on ipc-channel's backend
+
+Between two processes, msg/s (µs a message), QEMU, guest 2 (one run each):
+
+| | pipe | 9P direct (server is the peer) | direct/pipe | 9P relay (two hops) |
+|---|---|---|---|---|
+| one way 64 B, 1 ch | 1,611,745 (0.6) | 273,251 (3.7) | 17 % | 123,586 (8.1) |
+| one way 1 KiB, 1 ch | 1,268,693 (0.8) | 260,325 (3.8) | 21 % | 124,784 (8.0) |
+| one way 32 KiB, 1 ch | 525,891 (1.9) | 120,042 (8.3) | 23 % | hung (below) |
+| round trip 64 B, 1 ch | 312,864 (3.2) | 120,561 (8.3) | 39 % | |
+| round trip 1 KiB, 1 ch | 281,264 (3.6) | 125,846 (7.9) | 45 % | |
+| round trip 32 KiB, 1 ch | 125,388 (8.0) | 71,909 (13.9) | 57 % | |
+| round trip 1 KiB, 8 ch | 630,289 | 128,813 | 20 % | |
+| round trip 1 MiB, 1 ch (MB/s) | 9,019 | 2,347 | 26 % | |
+
+Hybrid (9P only to connect: open `new`, read a /srv name, open it): 3,441 connects/s
+(291 µs); its messages are the pipe's. The pipe's 1 MiB numbers are cache-hot copies
+(upper bounds).
+- direct reaches 45 % of the pipe at 1 KiB round trips with one channel (the proposed rule
+  asked for 50 %) and does not scale: with 8 channels the one server loop stays at ~129k
+  round trips/s, where pipes grow to 630k. Bulk would be enough (2.3 GB/s against tens of
+  MB/s of display lists at 60 fps).
+- relay hung at 32 KiB one way in both runs (killed by the watchdog): most likely
+  ipcbench's own server, which writes its replies blocking from its one loop, so both
+  directions of the pipe can fill. Not pursued (the decision below), a measuring artifact.
+
+The user's decision (2026-11-20): "servo soll seine interne Kommunikationsarchitektur
+behalten, 9p nur da wo es sinn macht". ipc-channel keeps its model and interface; the
+plan9 backend is native: pipes for the messages, a private srv for naming and connecting
+(the hybrid's connect, 9P there if it keeps it simpler), shr(3)/segments for shared memory
+later. 9P where it fits Plan 9: the file services (webfs-rs; perhaps /mnt/browser). Backend
+v1 after phase 0.

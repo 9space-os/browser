@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Tue, 17 Nov 2026 12:41:43 +0100
-Subject: [PATCH 14/17] plan9 study: webfs requests bundled (one ctl write, the
- head file); SERVO_NET=direct for the A/B
+Subject: [PATCH] plan9 study: webfs requests bundled (one ctl write, the head
+ file); SERVO_NET=direct for the A/B
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---

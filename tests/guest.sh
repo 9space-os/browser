@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# tests/guest.sh: the browser's tests in the 9front guest (QEMU, venus on the host's
+# GPU), through the Rust toolchain's tests/guest.sh (the tree's boot-cli.sh).
+# /tests gets out/amd64's servoshot, servoshell, webfs-rs (and ipcbench and the kept
+# earlier builds, *.before, for the negative checks, when there), the rc scripts and
+# lists of tests/, the pages (tests/pages); /sys/lib/tls/ca.pem the CA roots of
+# distfiles.list (the newest cacert-*.pem).  Refuses while another QEMU runs: one guest at a time
+# on the host (they share CLI_DIR), and only after the coordinator's go.
+# usage: tests/guest.sh 'rc /tests/realweb.rc /tests/realweb-rep5.list' ...
+#   HOSTMEM (default 1G): venus' host-visible window (256M was too small for long pages)
+#   MEM (default 4096): the guest's memory in MB
+#   GUEST_TIMEOUT (default 5400): seconds for the whole guest (the toolchain's
+#   guest.sh: 600 without it, too short for realweb; the log only comes at the end)
+set -e
+TOP=$(cd -P "$(dirname "$0")/.." && pwd -P)
+. "$TOP/scripts/9space-paths.sh"	# RUST_DIR, DIST, DISTFILES, ... (paths.env)
+[ $# -gt 0 ] || { echo "usage: tests/guest.sh 'rc /tests/x.rc ...' ..." >&2; exit 2; }
+# a QEMU process: its command line starts with qemu-system (a bare "pgrep -f
+# qemu-system" also matches any shell whose command names it, e.g. the one running this)
+if pgrep -f '^(/[^ ]*/)?qemu-system' > /dev/null; then
+	echo "guest: a QEMU runs already (pgrep -f '^qemu-system'): not started" >&2
+	exit 3
+fi
+O=$TOP/out/amd64
+for p in servoshot servoshell webfs-rs; do
+	[ -x "$O/$p" ] || { echo "guest: no $O/$p (./build.sh)" >&2; exit 1; }
+done
+ca=$(awk -F'\t' '$1 ~ /^cacert-.*\.pem$/ {print $1}' "$DIST/distfiles.list" | sort | tail -1)
+[ -s "$DISTFILES/$ca" ] || { echo "guest: no $DISTFILES/$ca (dist/bin/fetch)" >&2; exit 1; }
+mem=${MEM:-4096}
+export SMP=${SMP:-4} MEM=$mem CMDWAIT=${CMDWAIT:-6000} GUEST_TIMEOUT=${GUEST_TIMEOUT:-5400}
+export QEMU_EXTRA="-vga none -display egl-headless -device virtio-gpu-gl-pci,blob=true,venus=true,hostmem=${HOSTMEM:-1G} -object memory-backend-memfd,id=mem1,size=${mem}M,share=on -machine memory-backend=mem1"
+files=("$O/servoshot" "$O/servoshell" "$O/webfs-rs" "$TOP"/tests/*.rc "$TOP"/tests/*.list)
+[ -x "$O/ipcbench" ] && files+=("$O/ipcbench")	# ./build.sh ipcbench
+# earlier builds kept for negative checks (programme.before): taken along when there
+for f in "$O"/*.before; do [ -x "$f" ] && files+=("$f"); done
+exec "$RUST_DIR/tests/guest.sh" -x "/sys/lib/tls/ca.pem=$DISTFILES/$ca" \
+	-d "/tests/pages=$TOP/tests/pages" "${files[@]}" -- "$@"

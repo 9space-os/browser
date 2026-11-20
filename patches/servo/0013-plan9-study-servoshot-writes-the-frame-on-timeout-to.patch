@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Tue, 17 Nov 2026 10:50:38 +0100
-Subject: [PATCH 13/17] plan9 study: servoshot writes the frame on timeout too
- (real sites that never complete)
+Subject: [PATCH] plan9 study: servoshot writes the frame on timeout too (real
+ sites that never complete)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---

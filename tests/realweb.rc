@@ -1,0 +1,55 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/realweb.rc: real sites with servoshot, each in its own process group with a
+# watchdog: after 150 s the whole group is killed (a fault in one proc leaves Servo's
+# other procs running on Plan 9).  The study's realweb2.rc (its X1 numbers of
+# 2026-11-19 are the baseline).
+# usage: realweb.rc LIST [direct] [memwatch]
+#   LIST: lines "name url"; direct: SERVO_NET=direct (Servo's own hyper/rustls, not
+#   /mnt/web); memwatch: memory and fds each second
+# Output per site: servoshot's "Complete at" lines, "requests: N" through /mnt/web.
+rfork ne
+. /tests/lib.rc
+list=$1
+shift
+direct=()
+memwatch=()
+for(a){
+	switch($a){
+	case direct;	direct=1
+	case memwatch;	memwatch=1
+	}
+}
+gpu
+net
+web -d
+if(~ $direct 1) SERVO_NET=direct
+SERVOSHOT_GPU=1
+for(name in `{awk '{print $1}' $list}){
+	url=`{awk '$1 == "'^$name^'" {print $2}' $list}
+	before=`{grep -c '^webfs: [A-Z]+ ' /tmp/webfs.log}
+	echo '== '^$name $url
+	@{
+		rfork ens
+		/tests/servoshot $url /tmp/web-$name.png 1920x1080 3000 120 >[2=1] | grep -v '^servoshot: frame|^console (Log|Warn|Info|Debug)'
+		echo servoshot status $status
+	} &
+	job=$apid
+	t=0
+	while(test -e /proc/$job/status && ! ~ $t 150){
+		sleep 1
+		t=`{echo $t + 1 | hoc}
+		if(~ $memwatch 1){
+			p=`{ps | grep ' servoshot$' | sed 1q | awk '{print $2}'}
+			if(~ $#p 1) echo mem: $t s `{grep user /dev/swap} servoshot `{ps | grep ' servoshot$' | sed 1q | awk '{print $5}'} fds `{awk 'NR > 1' /proc/$p/fd | wc -l} `{grep hostmem $gpu/status}
+		}
+	}
+	if(test -e /proc/$job/status){
+		echo watchdog: killing $name after $t s
+		echo kill > /proc/$job/notepg
+		sleep 2
+	}
+	after=`{grep -c '^webfs: [A-Z]+ ' /tmp/webfs.log}
+	echo requests: `{echo $after - $before | hoc}
+}
+echo kill > /proc/$webpid/note

@@ -1,0 +1,16 @@
+<!DOCTYPE html><meta charset="utf-8"><title>cookie isolation</title>
+<pre id="out"></pre>
+<script>
+// Servo study: a second Servo beside one that set a cookie (net.html) and hget (webcookies'
+// shared jar): after 3 s this one must see no cookie, neither in document.cookie nor sent.
+const out = document.getElementById('out');
+function log(s) { out.textContent += s + '\n'; console.log('cookiecheck: ' + s); }
+setTimeout(async () => {
+  try {
+    const sent = await (await fetch('/cookie')).text();
+    log((sent === 'cookie \n' ? 'ok' : 'FAIL') + ' sent: ' + JSON.stringify(sent));
+    log((document.cookie === '' ? 'ok' : 'FAIL') + ' document.cookie: ' + JSON.stringify(document.cookie));
+  } catch (e) { log('FAIL exception ' + e); }
+  log('done');
+}, 3000);
+</script>

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- browser tests/clipfallback.rc: navigator.clipboard written, then read back -->
+<title>clip</title>
+<p>clipboard</p>
+<script>
+const want = "plan9 clipboard fallback";
+(async () => {
+  try {
+    await navigator.clipboard.writeText(want);
+    const got = await navigator.clipboard.readText();
+    console.log(got === want ? "clip: ok" : "clip: FAIL got " + JSON.stringify(got));
+  } catch (e) {
+    console.log("clip: FAIL " + e);
+  }
+  console.log("clip: done");
+})();
+</script>

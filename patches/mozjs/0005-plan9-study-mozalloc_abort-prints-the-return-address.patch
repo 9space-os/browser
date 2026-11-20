@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Tue, 17 Nov 2026 13:26:08 +0100
-Subject: [PATCH 5/5] plan9 study: mozalloc_abort prints the return addresses
+Subject: [PATCH] plan9 study: mozalloc_abort prints the return addresses
  (libgcc unwinder) on plan9
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

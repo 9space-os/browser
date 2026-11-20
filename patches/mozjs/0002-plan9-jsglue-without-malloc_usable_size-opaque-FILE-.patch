@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Mon, 16 Nov 2026 18:27:17 +0100
-Subject: [PATCH 2/5] plan9: jsglue without malloc_usable_size, opaque FILE, no
+Subject: [PATCH] plan9: jsglue without malloc_usable_size, opaque FILE, no
  hardening
 
 - jsglue.cpp: MallocSizeOf counts nothing on plan9 (APE has no malloc_usable_size)

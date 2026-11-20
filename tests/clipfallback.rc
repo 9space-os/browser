@@ -1,0 +1,25 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/clipfallback.rc: Servo's clipboard without /dev/snarf (no window system in the
+# name space: servoshot on the console) falls back to its in-process clipboard, as on
+# the other platforms: a page's navigator.clipboard.writeText is read back by readText.
+# Before the fallback the text was lost (readText gave "").
+# Output: "ok name" / "FAIL name: detail", then "clipfallback: N ok, M failed".
+rfork ne
+. /tests/lib.rc
+nok=0
+nfail=0
+fn ok { echo ok $*; nok=`{echo $nok + 1 | hoc} }
+fn fail { echo FAIL $*; nfail=`{echo $nfail + 1 | hoc} }
+gpu
+if(test -e /dev/snarf) fail no-snarf: /dev/snarf is there, the test needs a name space without it
+if not ok no-snarf
+SERVOSHOT_GPU=1
+SERVOSHOT_DONE='clip: done'
+if(~ $#servoshot 0) servoshot=/tests/servoshot	# /tests/servoshot.before: the negative check
+$servoshot file:///tests/pages/clip.html /tmp/clip.png 640x480 0 60 >/tmp/clip.log >[2=1]
+if(grep -s 'clip: ok' /tmp/clip.log) ok clip-roundtrip
+if not fail clip-roundtrip: `{grep 'clip:|snarf' /tmp/clip.log | sed 3q}
+if(grep -s '/dev/snarf.*fallback' /tmp/clip.log) ok clip-warned
+if not echo note: no fallback warning in the log '(servoshot has no logger)'
+echo clipfallback: $nok ok, $nfail failed

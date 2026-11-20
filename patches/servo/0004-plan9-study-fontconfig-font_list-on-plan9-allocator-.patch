@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Mon, 16 Nov 2026 21:29:47 +0100
-Subject: [PATCH 04/17] plan9 study: fontconfig font_list on plan9; allocator's
+Subject: [PATCH] plan9 study: fontconfig font_list on plan9; allocator's
  libc_compat = the C heap (std's malloc(size_t))
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

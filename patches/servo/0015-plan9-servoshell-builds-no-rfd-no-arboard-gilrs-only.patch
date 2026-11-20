@@ -1,9 +1,9 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Tue, 17 Nov 2026 16:58:42 +0100
-Subject: [PATCH 15/17] plan9: servoshell builds (no rfd, no arboard, gilrs
- only with gamepad, dummy hang sampler, config dir $home/lib/servo, egui
- default fonts, abort for hard-fail)
+Subject: [PATCH] plan9: servoshell builds (no rfd, no arboard, gilrs only with
+ gamepad, dummy hang sampler, config dir $home/lib/servo, egui default fonts,
+ abort for hard-fail)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---

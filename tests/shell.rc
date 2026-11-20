@@ -1,0 +1,30 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/shell.rc: servoshell in a window of wsys (winit plan9, surfman's EGL window ->
+# Zink -> VK_PLAN9_surface -> wsys).  After WAIT s the composed screen
+# (/mnt/wsys/screen, image(6)) goes to /tmp/screen.img; servoshell's log to
+# /tmp/shell.log.  The study's shell.rc.
+# usage: shell.rc URL [WAIT]
+rfork ne
+. /tests/lib.rc
+url=$1
+wait=$2
+if(~ $wait '') wait=40
+gpu
+bind -a '#i' /dev
+bind -a '#m' /dev
+net
+web
+cat > /tmp/shellwin.rc <<!
+#!/bin/rc
+window -r 0 0 1280 800 'rc -c ''WSI_PLAN9_STATS=1 /tests/servoshell $url >/tmp/shell.log >[2=1]; echo servoshell: exit \$status >>/tmp/shell.log'''
+sleep $wait
+dd -if /mnt/wsys/screen -of /tmp/screen.img -bs 65536 >[2]/dev/null
+echo shell: screen saved
+!
+chmod +x /tmp/shellwin.rc
+wsys -p -x -i /tmp/shellwin.rc >/tmp/wsys.log >[2=1]
+echo '== wsys log'; cat /tmp/wsys.log
+echo '== servoshell log'; cat /tmp/shell.log
+ls -l /tmp/screen.img
+echo kill > /proc/$webpid/note

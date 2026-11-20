@@ -35,7 +35,7 @@ case $1 in
 diff)
 	for r in $REPOS; do
 		rm -f patches/$r/*.patch
-		git -C $r format-patch -q --no-signature --zero-commit --full-index -o "$TOP/patches/$r" pristine..plan9
+		git -C $r format-patch -q --no-numbered --no-signature --zero-commit --full-index -o "$TOP/patches/$r" pristine..plan9
 	done
 	for d in crates/*/; do
 		c=$(basename "$d")

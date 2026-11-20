@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 20 Nov 2026 17:00:20 +0100
+Subject: [PATCH] plan9 study: servoshot enables navigator.clipboard
+ (dom_async_clipboard_enabled) for the browser's tests
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ports/servoshot/src/main.rs | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/ports/servoshot/src/main.rs b/ports/servoshot/src/main.rs
+index ac1a8080a54559c5536d7caf250e877434e207bf..452c9b88dc75b76a1c597a3e0629e76a2830c88a 100644
+--- a/ports/servoshot/src/main.rs
++++ b/ports/servoshot/src/main.rs
+@@ -119,6 +119,8 @@ fn main() {
+     // S6 P3b: WebGL2 on (Servo's default is off)
+     let mut prefs = servo::Preferences::default();
+     prefs.dom_webgl2_enabled = true;
++    // navigator.clipboard for the tests (browser tests/clipfallback.rc)
++    prefs.dom_async_clipboard_enabled = true;
+     let servo = ServoBuilder::default()
+         .preferences(prefs)
+         .event_loop_waker(Box::new(waker.clone()))

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>9space servo net</title>
+<link rel="stylesheet" href="net.css"></head>
+<body>
+<h1>Servo over /mnt/web</h1>
+<p id="css">this line is green if net.css came</p>
+<img src="dot.svg" id="img"> <span id="imgst">image pending</span>
+<ul id="out"></ul>
+<script>
+ // Servo study S3: Servo's fetches through webfs-rs; each check logs "net: ok|FAIL name"
+ const out = document.getElementById('out');
+ let nok = 0, nfail = 0;
+ function rep(ok, name, detail) {
+   if (ok) nok++; else nfail++;
+   const li = document.createElement('li');
+   li.className = ok ? 'ok' : 'fail';
+   li.textContent = (ok ? 'ok ' : 'FAIL ') + name + (ok ? '' : ': ' + detail);
+   out.appendChild(li);
+   console.log('net: ' + li.textContent);
+ }
+ async function t(name, f) {
+   const t0 = performance.now();
+   try { const r = await f(); rep(r === true, name + ' (' + (performance.now() - t0).toFixed(0) + ' ms)', r); }
+   catch (e) { rep(false, name, 'exception ' + e); }
+ }
+ const img = document.getElementById('img');
+ img.onload = () => { document.getElementById('imgst').textContent = 'image ok'; console.log('net: image ' + img.naturalWidth + 'x' + img.naturalHeight); };
+ img.onerror = () => console.log('net: image error');
+ (async () => {
+   await t('fetch hello', async () => (await (await fetch('/hello')).text()) === 'hello world\n' || 'text');
+   await t('gzip', async () => { const s = await (await fetch('/gzip')).text(); return s.startsWith('gzipped abc') || s.slice(0, 40); });
+   await t('redirect followed by Servo', async () => { const r = await fetch('/redirect'); return (r.redirected && r.url.endsWith('/hello') && (await r.text()) === 'hello world\n') || ('url ' + r.url + ' redirected ' + r.redirected); });
+   await t('404 with body', async () => { const r = await fetch('/notfound'); return (r.status === 404 && (await r.text()) === 'no such page\n') || ('status ' + r.status); });
+   await t('header passed', async () => { const s = await (await fetch('/headers', { headers: { 'X-Test': 'nine' } })).text(); return s.startsWith('x-test nine ') || s; });
+   await t('cookie set by Set-Cookie', async () => { await fetch('/setcookie'); return document.cookie.includes('s=1') || ('document.cookie ' + document.cookie); });
+   await t('cookie sent by Servo', async () => { const s = await (await fetch('/cookie')).text(); return s === 'cookie s=1\n' || s; });
+   await t('POST body', async () => { const s = await (await fetch('/post', { method: 'POST', body: 'a=1', headers: { 'Content-Type': 'text/plain' } })).text(); return s === 'POST text/plain 3 a=1\n' || s; });
+   await t('8 MB body', async () => { const b = await (await fetch('/big')).arrayBuffer(); return b.byteLength === 8 << 20 || ('length ' + b.byteLength); });
+   await t('XHR', async () => new Promise(res => { const x = new XMLHttpRequest(); x.open('GET', '/hello'); x.onload = () => res(x.responseText === 'hello world\n' || x.responseText); x.onerror = () => res('error'); x.send(); }));
+   await t('self-signed refused', async () => { try { await fetch('https://10.0.2.2:8445/hello', { mode: 'no-cors' }); return 'fetched'; } catch (e) { return true; } });
+   console.log('net: done ' + nok + ' ok, ' + nfail + ' failed');
+ })();
+</script>
+</body></html>

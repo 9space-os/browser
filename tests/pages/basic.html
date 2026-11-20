@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>9space servo basic</title>
+<style>
+ body { font-family: sans-serif; margin: 20px; background: #f4f4f0; }
+ h1 { color: #224; font-size: 32px; }
+ .row { display: flex; gap: 12px; margin: 12px 0; }
+ .box { width: 120px; height: 80px; border-radius: 12px; color: white; display: flex;
+        align-items: center; justify-content: center; font-weight: bold; }
+ .r { background: #c33; } .g { background: #3a3; } .b { background: #33c; }
+ .grad { width: 400px; height: 40px; background: linear-gradient(90deg, #f80, #08f); }
+ table { border-collapse: collapse; margin-top: 12px; }
+ td, th { border: 1px solid #888; padding: 4px 10px; }
+ #js { font-family: monospace; font-size: 20px; color: #060; }
+</style></head>
+<body>
+<h1>Servo on 9space</h1>
+<p>Plain text in a paragraph, with <b>bold</b>, <i>italic</i> and a <a href="#">link</a>. Ünïcödé: äöü ß €.</p>
+<div class="row"><div class="box r">red</div><div class="box g">green</div><div class="box b">blue</div></div>
+<div class="grad"></div>
+<svg width="200" height="80"><circle cx="40" cy="40" r="30" fill="#c0c"/><rect x="90" y="15" width="90" height="50" fill="#0cc"/></svg>
+<table><tr><th>engine</th><th>value</th></tr><tr><td>JS</td><td id="js">not run</td></tr></table>
+<script>
+ const t0 = performance.now();
+ let s = 0; for (let i = 0; i < 1e6; i++) s += i % 7;
+ document.getElementById('js').textContent = 'JS ok ' + s;
+ console.log('basic: script ' + (performance.now() - t0).toFixed(1) + ' ms, sum ' + s);
+ window.addEventListener('load', () => console.log('basic: load event'));
+</script>
+</body></html>

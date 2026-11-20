@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 20 Nov 2026 17:00:19 +0100
+Subject: [PATCH] plan9: clipboard falls back to the in-process one without
+ /dev/snarf (servoshot, a name space without a window system), as the other
+ backends
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/servo/clipboard_delegate.rs | 33 ++++++++++++++++----------
+ 1 file changed, 21 insertions(+), 12 deletions(-)
+
+diff --git a/components/servo/clipboard_delegate.rs b/components/servo/clipboard_delegate.rs
+index 8dd7546fb7584c8b56845b8da7da78c2e6161c18..4ea6b9a21f449c7a98a03a7e78d85e6d4dbd8523 100644
+--- a/components/servo/clipboard_delegate.rs
++++ b/components/servo/clipboard_delegate.rs
+@@ -196,38 +196,47 @@ mod clipboard {
+ }
+ 
+ /// 9space (Plan 9): the window system's snarf buffer, /dev/snarf of the name space (rio,
+-/// wsys); with the feature or without, it needs no crate.
++/// wsys); with the feature or without, it needs no crate. Without /dev/snarf (no window
++/// system in the name space, e.g. servoshot) the in-memory fallback, as the other backends.
+ #[cfg(target_os = "plan9")]
+ mod clipboard {
+     use std::io::Write;
+ 
+     use super::StringRequest;
++    use crate::clipboard_delegate::fallback_clipboard;
+ 
+     const SNARF: &str = "/dev/snarf";
+ 
++    /// /dev/snarf takes the new contents when it is opened for writing (truncated)
++    fn write_snarf(contents: &str) -> std::io::Result<()> {
++        std::fs::OpenOptions::new()
++            .write(true)
++            .truncate(true)
++            .open(SNARF)
++            .and_then(|mut file| file.write_all(contents.as_bytes()))
++    }
++
+     pub(super) fn clear() {
+-        set_text(String::new());
++        if let Err(error) = write_snarf("") {
++            log::warn!("{SNARF}: {error}; using in-memory fallback_clipboard");
++            fallback_clipboard::clear();
++        }
+     }
+ 
+     pub(super) fn get_text(request: StringRequest) {
+         match std::fs::read(SNARF) {
+             Ok(bytes) => request.success(String::from_utf8_lossy(&bytes).into_owned()),
+             Err(error) => {
+-                log::warn!("{SNARF}: {error}");
+-                request.success(String::new());
++                log::warn!("{SNARF}: {error}; using in-memory fallback_clipboard");
++                fallback_clipboard::get_text(request);
+             },
+         }
+     }
+ 
+     pub(super) fn set_text(new_contents: String) {
+-        // /dev/snarf takes the new contents when it is opened for writing (truncated)
+-        let result = std::fs::OpenOptions::new()
+-            .write(true)
+-            .truncate(true)
+-            .open(SNARF)
+-            .and_then(|mut file| file.write_all(new_contents.as_bytes()));
+-        if let Err(error) = result {
+-            log::warn!("{SNARF}: {error}");
++        if let Err(error) = write_snarf(&new_contents) {
++            log::warn!("{SNARF}: {error}; using in-memory fallback_clipboard");
++            fallback_clipboard::set_text(new_contents);
+         }
+     }
+ }

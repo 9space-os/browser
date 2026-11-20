@@ -1,0 +1,24 @@
+<!DOCTYPE html><meta charset="utf-8"><title>p3b css</title>
+<style>body{margin:0;background:#113;overflow:hidden;width:1920px;height:1080px}
+.b{position:absolute;left:0;top:0;width:48px;height:48px;border-radius:12px;background:linear-gradient(135deg,#4cf,#a4f);opacity:.85;will-change:transform}
+#out{position:absolute;top:0;left:0;color:#fff;font:14px monospace;z-index:9}</style>
+<body><pre id="out"></pre><div id="box"></div>
+<script src="harness.js"></script><script>
+// a UI/CSS animation load: N elements moved by transform each frame (style + layer work)
+const box = document.getElementById('box');
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+P3B.run('css', P3B.stages('100,500,2000,5000'), n => {
+  box.textContent = '';
+  const a = [];
+  for (let i = 0; i < n; i++) {
+    const e = document.createElement('div'); e.className = 'b'; box.appendChild(e);
+    a.push({ e, x: rnd() * 1872, y: rnd() * 1032, p: rnd() * 6.28 });
+  }
+  return a;
+}, (a, t) => {
+  for (const s of a) {
+    const k = t / 600 + s.p;
+    s.e.style.transform = `translate(${s.x + 40 * Math.sin(k)}px, ${s.y + 40 * Math.cos(k)}px) rotate(${k}rad)`;
+  }
+});
+</script>

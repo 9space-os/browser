@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Mon, 16 Nov 2026 18:09:03 +0100
-Subject: [PATCH 1/5] plan9: SpiderMonkey for 9space (study): OS Plan9, PBL
- without JIT, GC heap from malloc
+Subject: [PATCH] plan9: SpiderMonkey for 9space (study): OS Plan9, PBL without
+ JIT, GC heap from malloc
 
 - moz.configure/mozbuild: OS and kernel Plan9 (__plan9__)
 - makefile.cargo: -plan9 targets get --enable-portable-baseline-interp --disable-jit

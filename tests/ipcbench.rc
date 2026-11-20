@@ -1,0 +1,23 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/ipcbench.rc: /tests/ipcbench one variant at a time, each in its own process
+# group with a watchdog (a hung variant does not hold the guest: it is killed and
+# reported), in the order of the decision: direct (9P, the server as the peer: the
+# realistic case), hybrid, pipe (the baseline), relay.
+# usage: ipcbench.rc [SECONDS]   (per variant, default 600)
+rfork ne
+lim=$1
+if(~ $lim '') lim=600
+for(v in direct hybrid pipe relay){
+	echo '== ipcbench '^$v
+	@{ rfork ens; /tests/ipcbench $v } &
+	job=$apid
+	t=0
+	while(test -e /proc/$job/status && ! ~ $t $lim){ sleep 1; t=`{echo $t + 1 | hoc} }
+	if(test -e /proc/$job/status){
+		echo 'ipcbench: '^$v^' killed after '^$lim^' s (hung?)'
+		echo kill > /proc/$job/notepg
+		sleep 2
+	}
+}
+echo 'ipcbench: done'

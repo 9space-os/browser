@@ -1,0 +1,50 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/webfskind.rc: Servo takes /mnt/web only from webfs-rs.  Servo's request is one
+# ctl write of several lines (webfs-rs beyond webfs(4)); another webfs takes it as
+# one message, a wrong URL (the X1, 2026-11-19).  Servo asks once whether the webfs
+# is webfs-rs (the file head in a new client's directory) and refuses otherwise.
+# usage: webfskind.rc [URL]   (default: de.wikipedia's main page)
+# Output: "ok name" / "FAIL name: detail", then "webfskind: N ok, M failed".
+rfork ne
+. /tests/lib.rc
+url=$1
+if(~ $url '') url=https://de.wikipedia.org/wiki/Wikipedia:Hauptseite
+nok=0
+nfail=0
+fn ok { echo ok $*; nok=`{echo $nok + 1 | hoc} }
+fn fail { echo FAIL $*; nfail=`{echo $nfail + 1 | hoc} }
+gpu
+net
+SERVOSHOT_GPU=1
+
+# webfs-rs: head is there from the clone on, Servo loads the page through it
+web -d
+<>/mnt/web/clone {
+	d=/mnt/web/`{read}
+	if(test -e $d/head) ok webfs-rs-head-at-clone
+	if not fail webfs-rs-head-at-clone: no $d/head before a request
+}
+@{ rfork e; /tests/servoshot $url /tmp/kind-rs.png 1280x800 3000 60 >/tmp/kind-rs.log >[2=1] }
+if(grep -s 'servoshot: Complete at' /tmp/kind-rs.log) ok webfs-rs-loads
+if not fail webfs-rs-loads: `{grep -i 'webfs|error' /tmp/kind-rs.log | sed 3q}
+if(grep -s 'not webfs-rs' /tmp/kind-rs.log) fail webfs-rs-accepted: refused webfs-rs
+if not ok webfs-rs-accepted
+echo kill > /proc/$webpid/note
+sleep 1
+unmount /mnt/web >[2]/dev/null
+
+# 9front's webfs: Servo says so, once (it refuses before its ctl write: no request)
+webfs -m /mnt/web
+if(! test -e /mnt/web/clone){ fail webfs-mounted: 9front webfs not on /mnt/web }
+if not {
+	@{ rfork e; /tests/servoshot $url /tmp/kind-9.png 1280x800 3000 60 >/tmp/kind-9.log >[2=1] }
+	# the refusal's own line, once per process (its text also comes back in each
+	# refused request's error)
+	n=`{grep -c '^servo: the webfs at' /tmp/kind-9.log}
+	if(~ $n 1) ok webfs-refused-once
+	if not fail webfs-refused-once: $n lines \"servo: the webfs at\"
+	echo '-- the lines naming it:'; grep 'not webfs-rs' /tmp/kind-9.log | sed 4q
+}
+unmount /mnt/web >[2]/dev/null
+echo webfskind: $nok ok, $nfail failed

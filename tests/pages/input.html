@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Servo study S4: input in servoshell on wsys. Logs "input: ..." to the console
+     (servoshell prints it): click position, keys, the text field's value, scroll position,
+     link navigation (input2.html). Layout fixed: page 0,0 is the viewport's top left. -->
+<html><head><meta charset="utf-8"><title>input test</title>
+<style>
+ body { margin: 0; font: 16px sans-serif; height: 4000px;
+        background: linear-gradient(#e8f0ff, #ffe8e8); }
+ #t { position: absolute; left: 20px; top: 20px; width: 300px; height: 30px; font-size: 18px; }
+ #l { position: absolute; left: 20px; top: 80px; font-size: 24px; }
+ #mark { position: absolute; left: 20px; top: 2000px; font-size: 24px; }
+</style></head>
+<body>
+<input id="t" placeholder="type here">
+<a id="l" href="input2.html">link to page two</a>
+<div id="mark">2000 px down</div>
+<script>
+ const log = s => console.log('input: ' + s);
+ addEventListener('click', e => log(`click ${e.clientX},${e.clientY} on ${e.target.id || e.target.tagName}`));
+ addEventListener('keydown', e => log(`keydown ${e.key}`));
+ document.getElementById('t').addEventListener('input', e => log(`value "${e.target.value}"`));
+ document.getElementById('t').addEventListener('focus', () => log('focus t'));
+ let st; addEventListener('scroll', () => { clearTimeout(st); st = setTimeout(() => log(`scrollY ${Math.round(scrollY)}`), 300); });
+ addEventListener('load', () => log(`loaded size ${innerWidth}x${innerHeight}`));
+ let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => log(`size ${innerWidth}x${innerHeight}`), 300); });
+</script>
+</body></html>

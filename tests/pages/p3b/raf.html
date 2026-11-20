@@ -1,0 +1,10 @@
+<!DOCTYPE html><meta charset="utf-8"><title>p3b raf</title>
+<body style="margin:0;background:#222;color:#ddd;font:14px monospace"><pre id="out"></pre>
+<div id="dot" style="position:absolute;width:20px;height:20px;background:#f80;border-radius:10px"></div>
+<script src="harness.js"></script><script>
+// the idle loop: a single moving dot; how often Servo gives frames at all
+const dot = document.getElementById('dot');
+P3B.run('raf', P3B.stages('1'), () => null, (s, t) => {
+  dot.style.transform = `translate(${400 + 300 * Math.sin(t / 500)}px, ${300 + 200 * Math.cos(t / 700)}px)`;
+});
+</script>

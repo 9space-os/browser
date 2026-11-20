@@ -1,0 +1,38 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/webfsbig.rc: a ctl write of 64 KiB through the mount is answered, no "bad 9P
+# message", and the client still works (a regression check).  Through mount(2) the
+# kernel splits the write by its msize (IOHDRSZ+32768, devmnt's MAXRPC): no message
+# reaches a pipe's 64 KiB limit, so this does not show webfs-rs' assembly of messages by
+# their size field (NOTES.md, "webfs-rs takes a pipe read for a whole 9P message").
+# Output: "ok name" / "FAIL name: detail", then "webfsbig: N ok, M failed".
+rfork ne
+. /tests/lib.rc
+nok=0
+nfail=0
+fn ok { echo ok $*; nok=`{echo $nok + 1 | hoc} }
+fn fail { echo FAIL $*; nfail=`{echo $nfail + 1 | hoc} }
+web
+# one "headers" message of 65536 bytes (a header line, padded), from a file: dd then
+# writes it in one write (from a pipe its reads could be shorter)
+awk 'BEGIN { s = "headers X-Big: "; while(length(s) < 65535) s = s "a"; printf "%s\n", s }' > /tmp/big.ctl
+if(! ~ `{ls -l /tmp/big.ctl | awk '{print $6}'} 65536) fail big-file: not 65536 bytes
+<>/mnt/web/clone {
+	d=/mnt/web/`{read}
+	@{ rfork e; dd -bs 65536 -count 1 -if /tmp/big.ctl -of $d/ctl >[2]/dev/null } &
+	w=$apid
+	t=0
+	while(test -e /proc/$w/status && ! ~ $t 10){ sleep 1; t=`{echo $t + 1 | hoc} }
+	if(test -e /proc/$w/status){
+		fail big-write-answered: no answer in 10 s
+		echo kill > /proc/$w/note
+	}
+	if not ok big-write-answered
+	if(grep -s 'bad 9P message' /tmp/webfs.log) fail no-bad-message: `{grep 'bad 9P' /tmp/webfs.log | sed 1q}
+	if not ok no-bad-message
+	echo url http://127.0.0.1/ >[1=0] >[2]/dev/null
+	if(~ `{cat $d/parsed/host >[2]/dev/null} 127.0.0.1) ok client-still-works
+	if not fail client-still-works: parsed/host not 127.0.0.1
+}
+echo kill > /proc/$webpid/note
+echo webfsbig: $nok ok, $nfail failed

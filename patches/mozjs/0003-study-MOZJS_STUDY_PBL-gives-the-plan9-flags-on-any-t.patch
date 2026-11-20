@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Mon, 16 Nov 2026 18:44:19 +0100
-Subject: [PATCH 3/5] study: MOZJS_STUDY_PBL gives the plan9 flags on any
- target (comparison builds)
+Subject: [PATCH] study: MOZJS_STUDY_PBL gives the plan9 flags on any target
+ (comparison builds)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---

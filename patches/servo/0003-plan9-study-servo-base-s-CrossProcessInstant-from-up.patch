@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Mon, 16 Nov 2026 21:17:45 +0100
-Subject: [PATCH 03/17] plan9 study: servo-base's CrossProcessInstant from
- uptime, fonts on the FreeType/fontconfig path
+Subject: [PATCH] plan9 study: servo-base's CrossProcessInstant from uptime,
+ fonts on the FreeType/fontconfig path
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---

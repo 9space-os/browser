@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Fri, 20 Nov 2026 12:27:44 +0100
-Subject: [PATCH 17/17] plan9: Cargo.lock with the plan9 [patch] set (toolchain
+Subject: [PATCH] plan9: Cargo.lock with the plan9 [patch] set (toolchain
  crates, the browser crates, mozjs 153.7.0-0, stylo; getrandom 0.4.3, mio
  1.2.1)
 

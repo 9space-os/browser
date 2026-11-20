@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Tue, 17 Nov 2026 07:17:59 +0100
-Subject: [PATCH 10/17] plan9 study: HTTP through webfs (/mnt/web) instead of
+Subject: [PATCH] plan9 study: HTTP through webfs (/mnt/web) instead of
  hyper/rustls; SERVO_FONT_TRACE timings
 
 Servo keeps fetch (CORS, cache, cookies, redirects); each request is one exchange of

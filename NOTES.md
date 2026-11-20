@@ -85,7 +85,8 @@ lab's crate, checked with `diff -r`). stylo's patch applies unchanged to 53f67a4
   source and an empty CARGO_HOME (no registry, no git cache).
 - Two cargo configs beside the toolchain's `cargo-plan9.toml` (cargo merges the
   [patch] tables of several `--config` files; checked: `--locked` holds):
-  `cargo-browser.toml` for Servo, `cargo-webfs.toml` (only p9win) for webfs-rs. One
+  `cargo-browser.toml` for Servo, `cargo-webfs.toml` (only p9win) for webfs-rs (both
+  changed since: see "The crates.io crates into the Rust toolchain"). One
   shared set would tie webfs-rs' lockfile to Servo's: cargo writes the unused
   [patch] entries into it (`[[patch.unused]]`). Keys `name-version`, so no key of the
   toolchain's file is replaced.
@@ -101,3 +102,24 @@ lab's crate, checked with `diff -r`). stylo's patch applies unchanged to 53f67a4
   has its paths under `nfront/`, a symlink of an old layout beside the umbrella
   pointing at it; it works through the symlink; rerunning its `scripts/cargo-config.sh`
   would write the current paths.
+
+### The crates.io crates into the Rust toolchain (2026-11-20)
+
+The user: "crates werden in toolchain/rust/crates verwaltet, das gilt auch für den
+browser", and "nur die crates aus crates.io": the crates downloaded from crates.io live
+in toolchain/rust, the crates Servo brings itself (its components, its git sources such as
+stylo) stay here; mozjs (crates.io in Servo's lock) stays here too, the user's exception
+(a whole engine from servo/mozjs' git archive). So the 10 crates.io crates (dlib, imsz,
+inventory, ipc-channel, libsqlite3-sys 0.36.0, mozangle, rustls-platform-verifier
+0.7.1, surfman, webdriver, wr_glyph_rasterizer) are the toolchain's now: its
+patches/crates, crates/, cargo-plan9.toml (beside the versions it patched before, keys
+of their own), and p9win for webfs-rs there too. Here stay what is no crates.io crate:
+mozjs (mozjs/) and stylo's git source (patches/crates/stylo-<commit>.patch, crates/,
+`[patch."https://github.com/servo/stylo"]`), in cargo-browser.toml.
+- fetch.sh fetches no `.crate` any more; it checks that every crate directory of the
+  toolchain's cargo-plan9.toml is there (else: its scripts/crates-patch.sh init).
+- cargo-webfs.toml is gone: webfs-rs takes the toolchain's config alone. Its lockfile
+  names the toolchain's unused [patch] entries (cargo's `[[patch.unused]]`), as every
+  user of that config; no package changed.
+- Checked before the toolchain's commit: Servo resolves `--locked` with the toolchain's
+  new config and a cargo-browser.toml of mozjs and stylo; its Cargo.lock unchanged.

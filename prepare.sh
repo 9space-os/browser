@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: MIT
 # prepare.sh: the port on the pristine sources (offline; fetch.sh fetched them).
 #   ./prepare.sh         servo/, mozjs/: branch plan9 = pristine + patches/<repo>/*.patch
-#                        (git am); crates/: each crate of patches/crates as published
-#                        (CACHE/browser/dl/crates, or stylo's archive) with its patch;
-#                        cargo-browser.toml (Servo's [patch] set), cargo-webfs.toml
-#                        (webfs-rs'), cargo-vendored.toml (the build's crate source)
+#                        (git am); crates/: the git sources of sources.txt (stylo) from
+#                        their archives with patches/crates/<name>-<commit>.patch;
+#                        cargo-browser.toml (mozjs and those, beside the toolchain's
+#                        cargo-plan9.toml), cargo-vendored.toml (the build's crate source)
+# The crates.io crates the browser changes are the Rust toolchain's (RUST_DIR: its
+# patches/crates, crates/, cargo-plan9.toml), as all of 9space's.
 #   ./prepare.sh -f      the same when a plan9 branch has commits the patches have not
 #                        (they are lost)
 #   ./prepare.sh diff    the other way: patches/servo, patches/mozjs from the plan9
@@ -14,22 +16,18 @@ set -e
 TOP=$(cd -P "$(dirname "$0")" && pwd -P)
 . "$TOP/scripts/9space-paths.sh"	# DISTFILES, CACHE, TREE, ... (paths.env)
 cd "$TOP"
-DL=$CACHE/browser/dl/crates
 REPOS="servo mozjs"
 id=(-c user.name=browser -c user.email=browser@localhost)
 
-# the published source of a crate (name-version or name-commit): a directory
+# the published source of a git source's crates (name-commit, an archive of sources.txt):
+# a directory
 published(){
-	local c=$1 n=${1%-*} h=${1##*-} line
-	line=$(awk -F'\t' -v n="$n" -v h="$h" '$1 == n && $3 == h' sources.txt)
-	rm -rf "$CACHE/browser/pub/$c"
+	local c=$1 n=${1%-*} h=${1##*-}
+	awk -F'\t' -v n="$n" -v h="$h" '$1 == n && $3 == h {f = 1} END {exit !f}' sources.txt ||
+		{ echo "prepare: $c is no archive of sources.txt" >&2; return 1; }
+	rm -rf "${CACHE:?}/browser/pub/$c"
 	mkdir -p "$CACHE/browser/pub/$c"
-	if [ -n "$line" ]; then
-		tar -xzf "$DISTFILES/$n-$h.tar.gz" -C "$CACHE/browser/pub/$c" --strip-components=1
-	else
-		[ -s "$DL/$c.crate" ] || { echo "prepare: no $DL/$c.crate (./fetch.sh)" >&2; return 1; }
-		tar -xzf "$DL/$c.crate" -C "$CACHE/browser/pub/$c" --strip-components=1
-	fi
+	tar -xzf "$DISTFILES/$n-$h.tar.gz" -C "$CACHE/browser/pub/$c" --strip-components=1
 	echo "$CACHE/browser/pub/$c"
 }
 
@@ -69,7 +67,7 @@ for r in $REPOS; do
 	echo "prepare: $r/ plan9 = pristine + $(git -C $r rev-list --count pristine..plan9) patches"
 done
 
-# crates/
+# crates/: the git sources' crates
 rm -rf crates
 mkdir crates
 for p in patches/crates/*.patch; do
@@ -80,19 +78,14 @@ for p in patches/crates/*.patch; do
 done
 echo "prepare: crates/: $(ls crates | tr '\n' ' ')"
 
-# cargo-browser.toml: Servo's [patch] set, the crates above and mozjs; keys of their own
-# (name-version), so that no key of the toolchain's cargo-plan9.toml is replaced
+# cargo-browser.toml: what is the browser's own, beside the toolchain's cargo-plan9.toml
+# (scripts/cargo-env.sh): mozjs (mozjs/) and the git sources (crates/)
 {
-	echo "# written by prepare.sh (not in git): Servo's [patch] set, beside the"
-	echo "# toolchain's cargo-plan9.toml (scripts/cargo-env.sh)"
+	echo "# written by prepare.sh (not in git): the browser's own [patch] entries, beside"
+	echo "# the toolchain's cargo-plan9.toml (scripts/cargo-env.sh)"
 	echo "[patch.crates-io]"
 	echo "mozjs = { path = \"$TOP/mozjs/mozjs\" }"
 	echo "mozjs_sys = { path = \"$TOP/mozjs/mozjs-sys\" }"
-	for d in crates/*/; do
-		c=$(basename "$d") n=${c%-*}
-		grep -q "^$n	" sources.txt && continue
-		echo "$(echo "$c" | tr . _) = { package = \"$n\", path = \"$TOP/crates/$c\" }"
-	done
 	# an archive of a git source: each crate of its workspace from crates/
 	while IFS=$'\t' read -r n up h date; do
 		case $n in ''|\#*|servo|mozjs) continue ;; esac
@@ -104,13 +97,6 @@ echo "prepare: crates/: $(ls crates | tr '\n' ' ')"
 		done
 	done < sources.txt
 } > cargo-browser.toml
-# cargo-webfs.toml: webfs-rs' own (its lockfile names the [patch] entries it does not
-# use: Servo's set would tie it to Servo's)
-cat > cargo-webfs.toml <<EOF
-# written by prepare.sh (not in git): webfs-rs' [patch], beside cargo-plan9.toml
-[patch.crates-io]
-p9win = { path = "$TREE/sys/src/rust/plan9/p9win" }
-EOF
 cat > cargo-vendored.toml <<EOF
 # written by prepare.sh (not in git): the crates fetch.sh vendored; the build is offline
 [source.crates-io]
@@ -120,4 +106,4 @@ directory = "$CACHE/browser/vendor"
 [net]
 offline = true
 EOF
-echo "prepare: cargo-browser.toml, cargo-webfs.toml, cargo-vendored.toml"
+echo "prepare: cargo-browser.toml, cargo-vendored.toml"

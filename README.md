@@ -23,19 +23,21 @@ From the feasibility study (2026-11-16/17), now on a Servo nightly. Log of the w
   archive as one commit, tagged `pristine`; the port on the branch `plan9`.
 - `patches/servo`, `patches/mozjs`: the branches `plan9` as patch series
   (`git format-patch`; `BASE`: the upstream commit).
-- `patches/crates`: crates changed for plan9, each against its published source
-  (crates.io's `.crate`, or stylo's archive); `crates/` is made from them.
+- `patches/crates`: the git sources' crates changed for plan9 (stylo), each against
+  its archive; `crates/` is made from them. The crates.io crates the browser changes are
+  the Rust toolchain's, as all of 9space's (`toolchain/rust`: `patches/crates`, `crates/`,
+  its `cargo-plan9.toml`, which the build takes beside `cargo-browser.toml`).
 - `webfs-rs/`: our own (MIT).
 - `compat/include`: what APE lacks for SpiderMonkey (`memalign`, `<sys/syscall.h>`,
   `intptr_t` from `<unistd.h>`), forced into C/C++ compiles; goes when APE has them.
 - `pkgconfig/`: the tree's FreeType, fontconfig and zlib for the crates' pkg-config
   probes (`@TREE@` filled in by build.sh).
-- Not in git: `CACHE/browser` (paths.env): `vendor/` (every other crate), `dl/`
-  (the `.crate` files), `target/` (cargo's output); `out/amd64`: the programs.
+- Not in git: `CACHE/browser` (paths.env): `vendor/` (every other crate), `target/`
+  (cargo's output); `out/amd64`: the programs.
 
 ## Building
 
-    ./fetch.sh      # network, once: archives (checked), servo/ mozjs/, crates, prepare.sh, cargo vendor
+    ./fetch.sh      # network, once: archives (checked), servo/ mozjs/, prepare.sh, cargo vendor
     ./build.sh      # offline: servoshot, servoshell, webfs-rs into out/amd64 (JOBS=8, nice -n 19)
 
 Needs the tree built for amd64 (`TREE`), the gcc cross compiler (`GCC_DIR`), and the
@@ -45,7 +47,7 @@ some tens of GB under `CACHE/browser`.
 
 ## Changing the port
 
-Work on the branches `plan9` of `servo/`, `mozjs/` (commits) or in `crates/`, then
+Work on the branches `plan9` of `servo/`, `mozjs/` (commits) or in `crates/` (stylo), then
 `./prepare.sh diff` writes `patches/`; `./prepare.sh` makes everything from `patches/`
 again (`-f` when a branch has commits the patches have not).
 

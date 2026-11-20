@@ -7,9 +7,8 @@
 #  2. servo/ and mozjs/ made repositories of their own from their archives: one
 #     commit (branch archive, the upstream commit's date), tag pristine; a
 #     repository that is there is left as it is;
-#  3. the crates.io crates of patches/crates as .crate files into
-#     CACHE/browser/dl/crates, checked against the sha256 of the pristine
-#     servo/Cargo.lock;
+#  3. a check that the Rust toolchain's patched crates are there (RUST_DIR/crates:
+#     the crates.io crates the browser changes are the toolchain's, as all of 9space's);
 #  4. prepare.sh (the patches, crates/, the cargo configuration);
 #  5. cargo vendor: every other crate of the two lockfiles (servo/, webfs-rs/) into
 #     CACHE/browser/vendor, checked by cargo against the lockfiles' sha256.
@@ -19,8 +18,7 @@ TOP=$(cd -P "$(dirname "$0")" && pwd -P)
 . "$TOP/scripts/9space-paths.sh"	# DISTFILES, DIST, CACHE, RUST_DIR, ... (paths.env)
 cd "$TOP"
 LIST=$DIST/distfiles.list
-DL=$CACHE/browser/dl
-mkdir -p "$DISTFILES" "$DL/crates"
+mkdir -p "$DISTFILES"
 
 # 1, 2
 while IFS=$'\t' read -r name up commit date; do
@@ -47,20 +45,11 @@ while IFS=$'\t' read -r name up commit date; do
 	echo "fetch: $name/: $up $commit"
 done < sources.txt
 
-# 3: name-version of each crates.io crate patch, its checksum from the pristine lock
-lock=$(git -C servo show pristine:Cargo.lock)
-for p in patches/crates/*.patch; do
-	c=$(basename "$p" .patch)
-	n=${c%-*} v=${c##*-}
-	grep -q "^$n	" sources.txt && continue	# an archive (stylo)
-	sum=$(printf '%s\n' "$lock" | awk -v n="$n" -v v="$v" '
-		/^\[\[package\]\]/ {m = 0} $0 == "name = \"" n "\"" {m = 1}
-		m && $0 == "version = \"" v "\"" {m = 2} m == 2 && /^checksum/ {gsub(/"/, "", $3); print $3; exit}')
-	[ -n "$sum" ] || { echo "fetch: $c is not in servo's pristine Cargo.lock" >&2; exit 1; }
-	f=$DL/crates/$c.crate
-	[ -s "$f" ] || curl -fsSL -o "$f" "https://static.crates.io/crates/$n/$c.crate"
-	echo "$sum  $f" | sha256sum -c --quiet ||
-		{ echo "fetch: $c.crate: not the sha256 of Cargo.lock" >&2; rm -f "$f"; exit 1; }
+# 3: every crate directory the toolchain's cargo-plan9.toml names
+[ -f "$RUST_DIR/cargo-plan9.toml" ] ||
+	{ echo "fetch: no $RUST_DIR/cargo-plan9.toml (the Rust toolchain's fetch.sh)" >&2; exit 1; }
+for d in $(sed -n 's/.*path = "\([^"]*\)".*/\1/p' "$RUST_DIR/cargo-plan9.toml"); do
+	[ -d "$d" ] || { echo "fetch: no $d (in $RUST_DIR: scripts/crates-patch.sh init)" >&2; exit 1; }
 done
 
 # 4

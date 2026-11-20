@@ -1674,6 +1674,10 @@ name = "dirs-sys"
 version = "0.5.0"
 
 [[patch.unused]]
+name = "dlib"
+version = "0.5.3"
+
+[[patch.unused]]
 name = "eframe"
 version = "0.37.0"
 
@@ -1710,6 +1714,18 @@ name = "iced_graphics"
 version = "0.14.0"
 
 [[patch.unused]]
+name = "imsz"
+version = "0.4.1"
+
+[[patch.unused]]
+name = "inventory"
+version = "0.3.25"
+
+[[patch.unused]]
+name = "ipc-channel"
+version = "0.23.1"
+
+[[patch.unused]]
 name = "is_executable"
 version = "1.0.6"
 
@@ -1734,8 +1750,16 @@ name = "libsqlite3-sys"
 version = "0.38.1"
 
 [[patch.unused]]
+name = "libsqlite3-sys"
+version = "0.36.0"
+
+[[patch.unused]]
 name = "libssh2-sys"
 version = "0.3.4"
+
+[[patch.unused]]
+name = "mozangle"
+version = "0.7.1"
 
 [[patch.unused]]
 name = "raw-window-handle"
@@ -1744,6 +1768,10 @@ version = "0.6.2"
 [[patch.unused]]
 name = "rustls-platform-verifier"
 version = "0.5.3"
+
+[[patch.unused]]
+name = "rustls-platform-verifier"
+version = "0.7.1"
 
 [[patch.unused]]
 name = "softbuffer"
@@ -1758,8 +1786,16 @@ name = "stacker"
 version = "0.1.24"
 
 [[patch.unused]]
+name = "surfman"
+version = "0.14.0"
+
+[[patch.unused]]
 name = "tar"
 version = "0.4.46"
+
+[[patch.unused]]
+name = "webdriver"
+version = "0.54.0"
 
 [[patch.unused]]
 name = "wgpu"
@@ -1792,3 +1828,7 @@ version = "0.5.1"
 [[patch.unused]]
 name = "winit"
 version = "0.30.13"
+
+[[patch.unused]]
+name = "wr_glyph_rasterizer"
+version = "0.70.1"

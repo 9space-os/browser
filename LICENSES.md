@@ -10,7 +10,7 @@ licensed as we choose. No GPL code anywhere in this part.
 | our scripts (`fetch.sh`, `prepare.sh`, `build.sh`, `scripts/`), `webfs-rs/`, `compat/`, `pkgconfig/` | MIT (`LICENSE`) |
 | `patches/servo/` (changes to Servo, and `ports/servoshot`, the study's headless embedder, in Servo's workspace) | MPL-2.0, as Servo |
 | `patches/mozjs/` (changes to mozjs and SpiderMonkey) | MPL-2.0, as mozjs |
-| `patches/crates/<crate>.patch` | the crate's own licence (below) |
+| the crate patches (`patches/crates/` here: stylo; the crates.io crates' in `toolchain/rust/patches/crates`) | the crate's own licence (below) |
 | the sources themselves (`servo/`, `mozjs/`, `crates/`, the vendored crates) | their own; not in this repository, fetched from the archives of `sources.txt` and crates.io |
 
 The patched crates:

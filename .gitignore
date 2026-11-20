@@ -1,0 +1,10 @@
+# the sources are repositories of their own (fetch.sh, prepare.sh)
+/servo/
+/mozjs/
+/crates/
+/cargo-browser.toml
+/cargo-vendored.toml
+/out/
+/logs/
+/webfs-rs/target/
+/cargo-webfs.toml

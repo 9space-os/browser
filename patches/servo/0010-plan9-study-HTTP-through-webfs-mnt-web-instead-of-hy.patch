@@ -1,0 +1,421 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 17 Nov 2026 07:17:59 +0100
+Subject: [PATCH 10/17] plan9 study: HTTP through webfs (/mnt/web) instead of
+ hyper/rustls; SERVO_FONT_TRACE timings
+
+Servo keeps fetch (CORS, cache, cookies, redirects); each request is one exchange of
+webfs-rs with redirect off and cookies off, the response head from status/headers, the
+body from body or errorbody. The decoder takes a ResponseBody (BoxError) so a body can
+come from a file.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/fonts/platform/freetype/font.rs    |  11 +
+ .../fonts/platform/freetype/font_list.rs      |  10 +
+ components/net/connector.rs                   |   4 +-
+ components/net/decoder.rs                     |  12 +-
+ components/net/http_loader.rs                 |  29 ++-
+ components/net/lib.rs                         |   2 +
+ components/net/webfs.rs                       | 190 ++++++++++++++++++
+ 7 files changed, 242 insertions(+), 16 deletions(-)
+ create mode 100644 components/net/webfs.rs
+
+diff --git a/components/fonts/platform/freetype/font.rs b/components/fonts/platform/freetype/font.rs
+index 2ead74c943b2fb112103aad5270e03a168a4609d..dec9ba8c3f4e2af92e5838c4a96b83e94a3bf02e 100644
+--- a/components/fonts/platform/freetype/font.rs
++++ b/components/fonts/platform/freetype/font.rs
+@@ -113,10 +113,21 @@ impl PlatformFontMethods for PlatformFont {
+         };
+         // 9space (Plan 9): read, not mapped (see LocalFontBytes)
+         #[cfg(target_os = "plan9")]
++        let __t = std::time::Instant::now();
++        #[cfg(target_os = "plan9")]
+         let Ok(memory_mapped_font_data) = std::fs::read(&*font_identifier.path).map(Arc::new)
+         else {
+             return Err("Could not read font");
+         };
++        #[cfg(target_os = "plan9")]
++        if std::env::var_os("SERVO_FONT_TRACE").is_some() {
++            eprintln!(
++                "fonttrace: read {} ({} bytes) {:?}",
++                &*font_identifier.path,
++                memory_mapped_font_data.len(),
++                __t.elapsed()
++            );
++        }
+ 
+         let face_index = font_identifier.face_index_for_freetype();
+         let face = FreeTypeFace::new_from_memory(
+diff --git a/components/fonts/platform/freetype/font_list.rs b/components/fonts/platform/freetype/font_list.rs
+index 6d332cbebf8ccf0ad2a0a0915f1ad4975e4d45dc..798ccab12eb6b6854eb98834463abf9406b157d3 100644
+--- a/components/fonts/platform/freetype/font_list.rs
++++ b/components/fonts/platform/freetype/font_list.rs
+@@ -40,7 +40,12 @@ where
+     F: FnMut(&str),
+ {
+     unsafe {
++        // 9space study: how long fontconfig takes (the first call loads the configuration and scans the fonts)
++        let __t = std::time::Instant::now();
+         let config = FcConfigGetCurrent();
++        if std::env::var_os("SERVO_FONT_TRACE").is_some() {
++            eprintln!("fonttrace: FcConfigGetCurrent {:?}", __t.elapsed());
++        }
+         let font_set = FcConfigGetFonts(config, FcSetSystem);
+         for i in 0..((*font_set).nfont as isize) {
+             let font = (*font_set).fonts.offset(i);
+@@ -83,7 +88,12 @@ where
+     F: FnMut(FontTemplate),
+ {
+     unsafe {
++        // 9space study: how long fontconfig takes (the first call loads the configuration and scans the fonts)
++        let __t = std::time::Instant::now();
+         let config = FcConfigGetCurrent();
++        if std::env::var_os("SERVO_FONT_TRACE").is_some() {
++            eprintln!("fonttrace: FcConfigGetCurrent {:?}", __t.elapsed());
++        }
+         let mut font_set = FcConfigGetFonts(config, FcSetSystem);
+         let font_set_array_ptr = &mut font_set;
+         let pattern = FcPatternCreate();
+diff --git a/components/net/connector.rs b/components/net/connector.rs
+index 1a45a9da3238bc0a38024184e605ba4fdb89c129..eeb8d2e4d47256afc824280df60a50684f29bba0 100644
+--- a/components/net/connector.rs
++++ b/components/net/connector.rs
+@@ -105,7 +105,7 @@ impl Service<Destination> for ServoHttpConnector {
+     }
+ }
+ 
+-type BoxError = Box<dyn std::error::Error + Send + Sync>;
++pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
+ 
+ #[derive(Clone)]
+ pub struct InstrumentedConnector<T> {
+@@ -581,6 +581,8 @@ impl rustls::client::danger::ServerCertVerifier for CertificateVerificationOverr
+ }
+ 
+ pub type BoxedBody = BoxBody<Bytes, hyper::Error>;
++/// A response's body: from hyper, or (plan9) from webfs' body file.
++pub type ResponseBody = BoxBody<Bytes, BoxError>;
+ 
+ #[derive(Debug)]
+ /// The error type for the MaybeProxyConnector
+diff --git a/components/net/decoder.rs b/components/net/decoder.rs
+index 23669ba2c0c85b3fbd40107b69a08bab94ed636d..b90362c87e9cd6d3087153088fafc581d83d4a28 100644
+--- a/components/net/decoder.rs
++++ b/components/net/decoder.rs
+@@ -35,7 +35,7 @@ use hyper::header::{CONTENT_ENCODING, HeaderValue, TRANSFER_ENCODING};
+ use tokio_util::codec::{BytesCodec, FramedRead};
+ use tokio_util::io::StreamReader;
+ 
+-use crate::connector::BoxedBody;
++use crate::connector::ResponseBody;
+ 
+ pub const DECODER_BUFFER_SIZE: usize = 8192;
+ 
+@@ -124,7 +124,7 @@ impl Decoder {
+     /// This decoder will emit the underlying bytes as-is.
+     #[inline]
+     fn plain_text(
+-        body: BoxedBody,
++        body: ResponseBody,
+         is_secure_scheme: bool,
+         content_length: Option<ContentLength>,
+     ) -> Decoder {
+@@ -138,7 +138,7 @@ impl Decoder {
+     /// This decoder will buffer and decompress bytes that are encoded in the expected format.
+     #[inline]
+     fn pending(
+-        body: BoxedBody,
++        body: ResponseBody,
+         type_: DecoderType,
+         is_secure_scheme: bool,
+         content_length: Option<ContentLength>,
+@@ -162,7 +162,7 @@ impl Decoder {
+     /// how to decode the content body of the response.
+     ///
+     /// Uses the correct variant by inspecting the Content-Encoding header.
+-    pub fn detect(response: Response<BoxedBody>, is_secure_scheme: bool) -> Response<Decoder> {
++    pub fn detect(response: Response<ResponseBody>, is_secure_scheme: bool) -> Response<Decoder> {
+         let values = response
+             .headers()
+             .get_all(CONTENT_ENCODING)
+@@ -287,7 +287,7 @@ impl Future for Pending {
+ }
+ 
+ struct BodyStream {
+-    body: BoxedBody,
++    body: ResponseBody,
+     is_secure_scheme: bool,
+     content_length: Option<ContentLength>,
+     total_read: u64,
+@@ -305,7 +305,7 @@ impl BodyStream {
+         }
+     }
+ 
+-    fn new(body: BoxedBody, is_secure_scheme: bool, content_length: Option<ContentLength>) -> Self {
++    fn new(body: ResponseBody, is_secure_scheme: bool, content_length: Option<ContentLength>) -> Self {
+         BodyStream {
+             body,
+             is_secure_scheme,
+diff --git a/components/net/http_loader.rs b/components/net/http_loader.rs
+index cd37583373b575aae5ad2566cdc9c6743a427388..51e16944a3ba06898ab5c38a9b572c03102d72aa 100644
+--- a/components/net/http_loader.rs
++++ b/components/net/http_loader.rs
+@@ -678,8 +678,26 @@ async fn obtain_response(
+         .timing_info
+         .set_attribute(ResourceAttribute::RequestStart);
+ 
+-    let client_future = client
++    // 9space (plan9): the request goes to webfs (/mnt/web), the system's one HTTP client;
++    // Servo keeps everything above it (fetch, CORS, cache, cookies, redirects)
++    #[cfg(not(target_os = "plan9"))]
++    let response_future = client
+         .request(request)
++        .map_ok(|res| res.map(|r| r.map_err(crate::connector::BoxError::from).boxed()))
++        .map_err(move |error| {
++            warn!("network error: {error:?}");
++            NetworkError::from_hyper_error(
++                &error,
++                override_manager.remove_certificate_failing_verification(host.as_str()),
++            )
++        });
++    #[cfg(target_os = "plan9")]
++    let response_future = {
++        let _ = (client, override_manager, host);
++        crate::webfs::request(request)
++    };
++
++    let client_future = response_future
+         .and_then(move |res| {
+             // TODO(#21271) response_start: immediately after receiving first byte of response
+             #[cfg(feature = "devtools")]
+@@ -724,19 +742,12 @@ async fn obtain_response(
+             };
+ 
+             future::ready(Ok((
+-                Decoder::detect(res.map(|r| r.boxed()), is_secure_scheme),
++                Decoder::detect(res, is_secure_scheme),
+                 #[cfg(feature = "devtools")]
+                 msg,
+                 #[cfg(not(feature = "devtools"))]
+                 None,
+             )))
+-        })
+-        .map_err(move |error| {
+-            warn!("network error: {error:?}");
+-            NetworkError::from_hyper_error(
+-                &error,
+-                override_manager.remove_certificate_failing_verification(host.as_str()),
+-            )
+         });
+ 
+     #[cfg(feature = "tracing")]
+diff --git a/components/net/lib.rs b/components/net/lib.rs
+index c5ca178e897315d341daf724ea7da972cf5beb97..9d892e6936e879d13860523814a81da66c1209af 100644
+--- a/components/net/lib.rs
++++ b/components/net/lib.rs
+@@ -26,6 +26,8 @@ pub mod subresource_integrity;
+ #[cfg(feature = "test-util")]
+ pub mod test_util;
+ mod websocket_loader;
++#[cfg(target_os = "plan9")]
++mod webfs;
+ 
+ /// An implementation of the [Fetch specification](https://fetch.spec.whatwg.org/)
+ pub mod fetch {
+diff --git a/components/net/webfs.rs b/components/net/webfs.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c3ecb13aebcdfc03a9a8c74eab2c5e045dcd6b0
+--- /dev/null
++++ b/components/net/webfs.rs
+@@ -0,0 +1,190 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! 9space (Plan 9): HTTP through webfs(4) at /mnt/web (webfs-rs of the study) instead of
++//! Servo's own hyper/rustls connections. Servo does fetch's semantics above (CORS, cache,
++//! redirects, cookies), so each request asks webfs for one exchange as it is:
++//! `redirect off`, `cookies off` (Set-Cookie comes back in `headers`). webfs-rs' extensions
++//! beyond webfs(4): those two ctl messages and the file `headers` (the response's headers
++//! as they came). The transfer (TLS, HTTP/1.1 and /2, connection reuse, Content-Encoding)
++//! is webfs'; its answer comes decoded.
++//!
++//! The files are blocking: the exchange runs on tokio's blocking pool, the body is read
++//! there too and handed over in chunks.
++
++use std::fs::{File, OpenOptions};
++use std::io::{Read, Write};
++
++use bytes::Bytes;
++use http_body_util::{BodyExt, StreamBody};
++use hyper::body::Frame;
++use hyper::header::{HeaderName, HeaderValue};
++use hyper::{Request, Response, StatusCode};
++use log::{debug, warn};
++use net_traits::NetworkError;
++use tokio::sync::mpsc;
++use tokio_stream::wrappers::ReceiverStream;
++
++use crate::connector::{BoxError, BoxedBody, ResponseBody};
++
++const WEB: &str = "/mnt/web";
++
++/// Request headers webfs (reqwest) makes itself.
++const SKIP: &[&str] = &["host", "connection", "transfer-encoding", "keep-alive"];
++
++fn ctl(f: &mut File, msg: &str) -> Result<(), String> {
++    f.write(msg.as_bytes()).map(|_| ()).map_err(|e| format!("{msg}: {e}"))
++}
++
++fn readall(path: &str) -> Option<String> {
++    std::fs::read(path).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
++}
++
++/// The response's head and the open file its body comes from.
++struct Head {
++    status: StatusCode,
++    headers: Vec<(String, String)>,
++    body: File,
++    _ctl: File, // the client lives as long as its ctl is open
++}
++
++fn exchange(
++    method: String,
++    url: String,
++    headers: Vec<(String, Vec<u8>)>,
++    body: Option<Bytes>,
++) -> Result<Head, String> {
++    let mut ctlf = OpenOptions::new()
++        .read(true)
++        .write(true)
++        .open(format!("{WEB}/clone"))
++        .map_err(|e| format!("{WEB}/clone: {e}"))?;
++    let mut buf = [0u8; 32];
++    let n = ctlf.read(&mut buf).map_err(|e| format!("clone: {e}"))?;
++    let id = String::from_utf8_lossy(&buf[..n]).trim().to_string();
++    let dir = format!("{WEB}/{id}");
++    ctl(&mut ctlf, &format!("url {url}"))?;
++    ctl(&mut ctlf, "redirect off")?;
++    ctl(&mut ctlf, "cookies off")?;
++    ctl(&mut ctlf, &format!("request {method}"))?;
++    for (k, v) in &headers {
++        if SKIP.contains(&k.as_str()) {
++            continue;
++        }
++        // one header per message: a line of webfs' "headers"
++        let v = String::from_utf8_lossy(v);
++        ctl(&mut ctlf, &format!("headers {k}: {v}"))?;
++    }
++    if let Some(b) = body {
++        // opening postbody starts the request; its clunk ends the body
++        let mut p = OpenOptions::new()
++            .write(true)
++            .open(format!("{dir}/postbody"))
++            .map_err(|e| format!("postbody: {e}"))?;
++        for c in b.chunks(8192) {
++            p.write_all(c).map_err(|e| format!("postbody: {e}"))?;
++        }
++    }
++    // opening body waits for the response's head; it fails for a status that is not
++    // 2xx/3xx (the body is then in errorbody) or for an error of the transfer
++    let (file, failed) = match File::open(format!("{dir}/body")) {
++        Ok(f) => (Some(f), None),
++        Err(e) => (None, Some(e.to_string())),
++    };
++    let Some(st) = readall(&format!("{dir}/status")) else {
++        return Err(failed.unwrap_or_else(|| "no status".into()));
++    };
++    let code = st
++        .split_whitespace()
++        .next()
++        .and_then(|c| c.parse::<u16>().ok())
++        .and_then(|c| StatusCode::from_u16(c).ok())
++        .ok_or_else(|| format!("bad status {st:?}"))?;
++    let file = match file {
++        Some(f) => f,
++        None => File::open(format!("{dir}/errorbody")).map_err(|e| format!("errorbody: {e}"))?,
++    };
++    let raw = readall(&format!("{dir}/headers")).unwrap_or_default();
++    let headers = raw
++        .lines()
++        .filter_map(|l| l.split_once(':'))
++        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
++        .collect();
++    Ok(Head {
++        status: code,
++        headers,
++        body: file,
++        _ctl: ctlf,
++    })
++}
++
++pub(crate) async fn request(
++    request: Request<BoxedBody>,
++) -> Result<Response<ResponseBody>, NetworkError> {
++    let (parts, body) = request.into_parts();
++    let method = parts.method.as_str().to_string();
++    let url = parts.uri.to_string();
++    let headers: Vec<(String, Vec<u8>)> = parts
++        .headers
++        .iter()
++        .map(|(k, v)| (k.as_str().to_string(), v.as_bytes().to_vec()))
++        .collect();
++    // the request's body whole (Servo streams it only for a null source)
++    let body = body
++        .collect()
++        .await
++        .map_err(|e| NetworkError::HttpError(format!("request body: {e}")))?
++        .to_bytes();
++    let body = if body.is_empty() && matches!(method.as_str(), "GET" | "HEAD") {
++        None
++    } else {
++        Some(body)
++    };
++    debug!("webfs: {method} {url}");
++    let u = url.clone();
++    let head = tokio::task::spawn_blocking(move || exchange(method, u, headers, body))
++        .await
++        .map_err(|e| NetworkError::HttpError(format!("webfs: {e}")))?
++        .map_err(|e| {
++            warn!("webfs: {url}: {e}");
++            NetworkError::HttpError(e)
++        })?;
++
++    let (tx, rx) = mpsc::channel::<Result<Frame<Bytes>, BoxError>>(4);
++    let Head {
++        status,
++        headers,
++        mut body,
++        _ctl,
++    } = head;
++    tokio::task::spawn_blocking(move || {
++        let _ctl = _ctl;
++        let mut buf = vec![0u8; 64 * 1024];
++        loop {
++            match body.read(&mut buf) {
++                Ok(0) => break,
++                Ok(n) => {
++                    let b = Bytes::copy_from_slice(&buf[..n]);
++                    if tx.blocking_send(Ok(Frame::data(b))).is_err() {
++                        break; // the fetch went away
++                    }
++                },
++                Err(e) => {
++                    let _ = tx.blocking_send(Err(Box::new(e)));
++                    break;
++                },
++            }
++        }
++    });
++
++    let mut response = Response::new(StreamBody::new(ReceiverStream::new(rx)).boxed());
++    *response.status_mut() = status;
++    let h = response.headers_mut();
++    for (k, v) in headers {
++        if let (Ok(k), Ok(v)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
++            h.append(k, v);
++        }
++    }
++    Ok(response)
++}

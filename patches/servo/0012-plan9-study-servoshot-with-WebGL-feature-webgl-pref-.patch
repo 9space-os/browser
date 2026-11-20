@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 17 Nov 2026 10:22:06 +0100
+Subject: [PATCH 12/17] plan9 study: servoshot with WebGL (feature webgl, pref
+ dom_webgl2_enabled)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ports/servoshot/Cargo.toml  | 2 +-
+ ports/servoshot/src/main.rs | 4 ++++
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/ports/servoshot/Cargo.toml b/ports/servoshot/Cargo.toml
+index 6612f85a5f384cd7ea783d38b78a4118ec3b84c3..3173e7fd4be698de812f0b28622eb1b99f54a1c6 100644
+--- a/ports/servoshot/Cargo.toml
++++ b/ports/servoshot/Cargo.toml
+@@ -15,7 +15,7 @@ dpi = { workspace = true }
+ euclid = { workspace = true }
+ image = { workspace = true }
+ rustls = { workspace = true }
+-servo = { workspace = true, default-features = false, features = ["baked-in-resources"] }
++servo = { workspace = true, default-features = false, features = ["baked-in-resources", "webgl"] }
+ url = { workspace = true }
+ 
+ [target.'cfg(not(target_os = "plan9"))'.dependencies]
+diff --git a/ports/servoshot/src/main.rs b/ports/servoshot/src/main.rs
+index 0612323303865019427e25f1ef6ce23814b09ac3..2f917f2f4af7336d2fe1a1b3c778ee8319a803ba 100644
+--- a/ports/servoshot/src/main.rs
++++ b/ports/servoshot/src/main.rs
+@@ -116,7 +116,11 @@ fn main() {
+     eprintln!("servoshot: rendering context at {:?}", t0.elapsed());
+ 
+     let waker = Waker(Arc::new((Mutex::new(false), Condvar::new())));
++    // S6 P3b: WebGL2 on (Servo's default is off)
++    let mut prefs = servo::Preferences::default();
++    prefs.dom_webgl2_enabled = true;
+     let servo = ServoBuilder::default()
++        .preferences(prefs)
+         .event_loop_waker(Box::new(waker.clone()))
+         .build();
+     servo.setup_logging();

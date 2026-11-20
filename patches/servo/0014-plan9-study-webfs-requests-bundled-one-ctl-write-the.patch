@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 17 Nov 2026 12:41:43 +0100
+Subject: [PATCH 14/17] plan9 study: webfs requests bundled (one ctl write, the
+ head file); SERVO_NET=direct for the A/B
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/net/http_loader.rs | 43 +++++++++++++++++++++++------------
+ components/net/webfs.rs       | 28 ++++++++++++++++-------
+ 2 files changed, 49 insertions(+), 22 deletions(-)
+
+diff --git a/components/net/http_loader.rs b/components/net/http_loader.rs
+index 51e16944a3ba06898ab5c38a9b572c03102d72aa..c4f9422e545a16ca2adc360aa6fd5aa1b26b0f5a 100644
+--- a/components/net/http_loader.rs
++++ b/components/net/http_loader.rs
+@@ -680,21 +680,36 @@ async fn obtain_response(
+ 
+     // 9space (plan9): the request goes to webfs (/mnt/web), the system's one HTTP client;
+     // Servo keeps everything above it (fetch, CORS, cache, cookies, redirects)
+-    #[cfg(not(target_os = "plan9"))]
+-    let response_future = client
+-        .request(request)
+-        .map_ok(|res| res.map(|r| r.map_err(crate::connector::BoxError::from).boxed()))
+-        .map_err(move |error| {
+-            warn!("network error: {error:?}");
+-            NetworkError::from_hyper_error(
+-                &error,
+-                override_manager.remove_certificate_failing_verification(host.as_str()),
+-            )
+-        });
++    // 9space study: SERVO_NET=direct takes Servo's own hyper/rustls on plan9 too (an A/B
++    // measurement of the file interface's cost)
+     #[cfg(target_os = "plan9")]
+-    let response_future = {
+-        let _ = (client, override_manager, host);
+-        crate::webfs::request(request)
++    let use_webfs = *crate::webfs::USE_WEBFS;
++    #[cfg(not(target_os = "plan9"))]
++    let use_webfs = false;
++    let response_future: std::pin::Pin<
++        Box<dyn std::future::Future<Output = Result<HyperResponse<crate::connector::ResponseBody>, NetworkError>> + Send>,
++    > = if use_webfs {
++        #[cfg(target_os = "plan9")]
++        {
++            Box::pin(crate::webfs::request(request))
++        }
++        #[cfg(not(target_os = "plan9"))]
++        {
++            unreachable!()
++        }
++    } else {
++        Box::pin(
++            client
++                .request(request)
++                .map_ok(|res| res.map(|r| r.map_err(crate::connector::BoxError::from).boxed()))
++                .map_err(move |error| {
++                    warn!("network error: {error:?}");
++                    NetworkError::from_hyper_error(
++                        &error,
++                        override_manager.remove_certificate_failing_verification(host.as_str()),
++                    )
++                }),
++        )
+     };
+ 
+     let client_future = response_future
+diff --git a/components/net/webfs.rs b/components/net/webfs.rs
+index 4c3ecb13aebcdfc03a9a8c74eab2c5e045dcd6b0..a447b70e790182636329af77cf6f8eb837367c5a 100644
+--- a/components/net/webfs.rs
++++ b/components/net/webfs.rs
+@@ -30,6 +30,15 @@ use crate::connector::{BoxError, BoxedBody, ResponseBody};
+ 
+ const WEB: &str = "/mnt/web";
+ 
++/// webfs unless SERVO_NET=direct (the study's A/B: Servo's own hyper/rustls)
++pub(crate) static USE_WEBFS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
++    let direct = std::env::var("SERVO_NET").is_ok_and(|v| v == "direct");
++    if direct {
++        log::warn!("SERVO_NET=direct: Servo's own network stack, not /mnt/web");
++    }
++    !direct
++});
++
+ /// Request headers webfs (reqwest) makes itself.
+ const SKIP: &[&str] = &["host", "connection", "transfer-encoding", "keep-alive"];
+ 
+@@ -64,18 +73,20 @@ fn exchange(
+     let n = ctlf.read(&mut buf).map_err(|e| format!("clone: {e}"))?;
+     let id = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+     let dir = format!("{WEB}/{id}");
+-    ctl(&mut ctlf, &format!("url {url}"))?;
+-    ctl(&mut ctlf, "redirect off")?;
+-    ctl(&mut ctlf, "cookies off")?;
+-    ctl(&mut ctlf, &format!("request {method}"))?;
++    // all of the request's messages in one write, a line each (webfs-rs beyond webfs(4)):
++    // one 9P round trip instead of one per message and header
++    let mut msg = format!("url {url}\nredirect off\ncookies off\nrequest {method}\n");
+     for (k, v) in &headers {
+         if SKIP.contains(&k.as_str()) {
+             continue;
+         }
+-        // one header per message: a line of webfs' "headers"
+         let v = String::from_utf8_lossy(v);
+-        ctl(&mut ctlf, &format!("headers {k}: {v}"))?;
++        if v.contains('\n') {
++            continue; // not a header line webfs can take
++        }
++        msg.push_str(&format!("headers {k}: {v}\n"));
+     }
++    ctl(&mut ctlf, &msg)?;
+     if let Some(b) = body {
+         // opening postbody starts the request; its clunk ends the body
+         let mut p = OpenOptions::new()
+@@ -92,9 +103,11 @@ fn exchange(
+         Ok(f) => (Some(f), None),
+         Err(e) => (None, Some(e.to_string())),
+     };
+-    let Some(st) = readall(&format!("{dir}/status")) else {
++    // the head in one read: the status line, then the headers (webfs-rs' file head)
++    let Some(head) = readall(&format!("{dir}/head")) else {
+         return Err(failed.unwrap_or_else(|| "no status".into()));
+     };
++    let (st, raw) = head.split_once('\n').unwrap_or((head.as_str(), ""));
+     let code = st
+         .split_whitespace()
+         .next()
+@@ -105,7 +118,6 @@ fn exchange(
+         Some(f) => f,
+         None => File::open(format!("{dir}/errorbody")).map_err(|e| format!("errorbody: {e}"))?,
+     };
+-    let raw = readall(&format!("{dir}/headers")).unwrap_or_default();
+     let headers = raw
+         .lines()
+         .filter_map(|l| l.split_once(':'))

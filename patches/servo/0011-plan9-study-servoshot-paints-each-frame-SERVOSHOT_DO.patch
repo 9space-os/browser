@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 17 Nov 2026 09:11:40 +0100
+Subject: [PATCH 11/17] plan9 study: servoshot paints each frame,
+ SERVOSHOT_DONE, SERVOSHOT_GPU (SoftwareRenderingContext::new_on_adapter)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/shared/paint/rendering_context.rs | 13 ++++++-
+ ports/servoshot/src/main.rs                  | 36 ++++++++++++++++++--
+ 2 files changed, 45 insertions(+), 4 deletions(-)
+
+diff --git a/components/shared/paint/rendering_context.rs b/components/shared/paint/rendering_context.rs
+index 9685ebc3f2803d2fb99d62eb3dd041ab7be2f738..129d34c2806b0a5b8767c7b85efb057365e9c1a5 100644
+--- a/components/shared/paint/rendering_context.rs
++++ b/components/shared/paint/rendering_context.rs
+@@ -301,6 +301,13 @@ pub struct SoftwareRenderingContext {
+ 
+ impl SoftwareRenderingContext {
+     pub fn new(size: PhysicalSize<u32>) -> Result<Self, Error> {
++        Self::new_on_adapter(size, false)
++    }
++
++    /// 9space study (S6): the same offscreen context on the hardware adapter (`hardware`), so
++    /// headless measurements on Linux use the GPU as 9space does (there Mesa has one device,
++    /// Zink on the GPU, for either adapter), not llvmpipe.
++    pub fn new_on_adapter(size: PhysicalSize<u32>, hardware: bool) -> Result<Self, Error> {
+         if size.width == 0 || size.height == 0 {
+             log::error!(
+                 "Unable to create SoftwareRenderingContext with size under 1x1 ({size:?} provided)"
+@@ -309,7 +316,11 @@ impl SoftwareRenderingContext {
+         }
+ 
+         let connection = Connection::new()?;
+-        let adapter = connection.create_software_adapter()?;
++        let adapter = if hardware {
++            connection.create_adapter()?
++        } else {
++            connection.create_software_adapter()?
++        };
+         let surfman_rendering_info = SurfmanRenderingContext::new(&connection, &adapter, None)?;
+ 
+         let surfman_size = Size2D::new(size.width as i32, size.height as i32);
+diff --git a/ports/servoshot/src/main.rs b/ports/servoshot/src/main.rs
+index ee13d34f44ccc2d83f9ddc71d094b50a825fca24..0612323303865019427e25f1ef6ce23814b09ac3 100644
+--- a/ports/servoshot/src/main.rs
++++ b/ports/servoshot/src/main.rs
+@@ -9,6 +9,11 @@
+ //! console.log). After the embedding example components/servo/examples/winit_minimal.rs.
+ //!
+ //! usage: servoshot URL OUT.png [WIDTHxHEIGHT] [SETTLE_MS] [TIMEOUT_S]
++//!
++//! S6 (measurements): each new frame is painted as it comes (as a browser shows it), so
++//! requestAnimationFrame pages cost what they cost on screen. env SERVOSHOT_DONE=text: done
++//! as soon as a console message starts with text (a benchmark's result line), not at load
++//! complete plus SETTLE_MS. env SERVOSHOT_GPU=1: the hardware adapter (see main).
+ 
+ use std::cell::Cell;
+ use std::rc::Rc;
+@@ -53,6 +58,9 @@ struct Delegate {
+     t0: Instant,
+     complete: Cell<Option<Instant>>,
+     frames: Cell<u64>,
++    dirty: Cell<bool>,
++    done_prefix: Option<String>,
++    done: Cell<bool>,
+ }
+ 
+ impl WebViewDelegate for Delegate {
+@@ -64,9 +72,13 @@ impl WebViewDelegate for Delegate {
+     }
+     fn notify_new_frame_ready(&self, _: WebView) {
+         self.frames.set(self.frames.get() + 1);
++        self.dirty.set(true);
+     }
+     fn show_console_message(&self, _: WebView, level: ConsoleLogLevel, message: String) {
+         println!("console {level:?}: {message}");
++        if self.done_prefix.as_deref().is_some_and(|p| message.starts_with(p)) {
++            self.done.set(true);
++        }
+     }
+ }
+ 
+@@ -93,7 +105,11 @@ fn main() {
+ 
+     let t0 = Instant::now();
+     let rc = Rc::new(
+-        SoftwareRenderingContext::new(PhysicalSize::new(w, h))
++        // SERVOSHOT_GPU=1: the hardware adapter (Linux: the GPU, not llvmpipe; S6's comparison)
++        SoftwareRenderingContext::new_on_adapter(
++            PhysicalSize::new(w, h),
++            std::env::var_os("SERVOSHOT_GPU").is_some_and(|v| v == "1"),
++        )
+             .expect("servoshot: SoftwareRenderingContext (surfman)"),
+     );
+     rc.make_current().expect("servoshot: make_current");
+@@ -106,7 +122,14 @@ fn main() {
+     servo.setup_logging();
+     eprintln!("servoshot: servo at {:?}", t0.elapsed());
+ 
+-    let d = Rc::new(Delegate { t0, complete: Cell::new(None), frames: Cell::new(0) });
++    let d = Rc::new(Delegate {
++        t0,
++        complete: Cell::new(None),
++        frames: Cell::new(0),
++        dirty: Cell::new(false),
++        done_prefix: std::env::var("SERVOSHOT_DONE").ok(),
++        done: Cell::new(false),
++    });
+     let webview = WebViewBuilder::new(&servo, rc.clone())
+         .url(url)
+         .delegate(d.clone())
+@@ -115,7 +138,14 @@ fn main() {
+     loop {
+         waker.wait(Duration::from_millis(50));
+         servo.spin_event_loop();
+-        if let Some(c) = d.complete.get() {
++        if d.dirty.replace(false) {
++            webview.paint();
++        }
++        if d.done_prefix.is_some() {
++            if d.done.get() {
++                break;
++            }
++        } else if let Some(c) = d.complete.get() {
+             if c.elapsed() >= settle {
+                 break;
+             }

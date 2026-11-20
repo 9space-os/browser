@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 18:27:17 +0100
+Subject: [PATCH 2/5] plan9: jsglue without malloc_usable_size, opaque FILE, no
+ hardening
+
+- jsglue.cpp: MallocSizeOf counts nothing on plan9 (APE has no malloc_usable_size)
+- build.rs: FILE opaque on plan9 (the libc crate has none)
+- makefile.cargo: --disable-hardening (APE has no __stack_chk_guard/__stack_chk_fail)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mozjs-sys/build.rs       | 3 ++-
+ mozjs-sys/makefile.cargo | 4 +++-
+ mozjs-sys/src/jsglue.cpp | 7 +++++++
+ 3 files changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/mozjs-sys/build.rs b/mozjs-sys/build.rs
+index af9176a78a9c9f84d174c3815163edd9812c9de1..d746a28fc9d81fa679b7c7218b2811e1d9242a45 100644
+--- a/mozjs-sys/build.rs
++++ b/mozjs-sys/build.rs
+@@ -991,7 +991,8 @@ impl BuildTarget {
+     fn module_raw_lines(self) -> &'static [(&'static str, &'static str)] {
+         match self {
+             BuildTarget::JSApi => &[
+-                ("root", "pub type FILE = ::libc::FILE;"),
++                // 9space: the plan9 libc crate has no FILE (APE's stdio is C only): opaque there
++                ("root", "#[cfg(not(target_os = \"plan9\"))] pub type FILE = ::libc::FILE;\n#[cfg(target_os = \"plan9\")] pub enum FILE {}"),
+                 ("root::JS", "pub type Heap<T> = crate::jsgc::Heap<T>;"),
+                 ("root::JS", "pub type Rooted<T> = crate::jsgc::Rooted<T>;"),
+                 ("root::JS", "pub type StackGCVector<T, AllocPolicy> = crate::jsgc::StackGCVector<T, AllocPolicy>;"),
+diff --git a/mozjs-sys/makefile.cargo b/mozjs-sys/makefile.cargo
+index 184fb55a5990dbee7b4fed16addeecbc72c78cef..1247ef6cb25baf9cdecf5ccef8d1cb97222a86c3 100644
+--- a/mozjs-sys/makefile.cargo
++++ b/mozjs-sys/makefile.cargo
+@@ -122,11 +122,13 @@ ifneq ($(HOST),$(TARGET))
+ 
+     # 9space (Plan 9): no executable memory (APE's mmap refuses PROT_EXEC), so the
+     # portable baseline interpreter instead of the JIT; CC/CXX/AR come from cc-rs'
+-    # CC_<target> & co. (x86_64-pc-plan9-gcc of 9space's gcc).
++    # CC_<target> & co. (x86_64-pc-plan9-gcc of 9space's gcc). No hardening:
++    # APE has no __stack_chk_guard/__stack_chk_fail (-fstack-protector).
+     ifneq (,$(findstring -plan9,$(TARGET)))
+         CONFIGURE_FLAGS += \
+             --enable-portable-baseline-interp \
+             --disable-jit \
++            --disable-hardening \
+             $(NULL)
+     endif
+ 
+diff --git a/mozjs-sys/src/jsglue.cpp b/mozjs-sys/src/jsglue.cpp
+index 4c606458b5f8edc4600c457ded0cefa9ea222c0a..8c337ef18282b04f316ef4df74d2f85392695b6a 100644
+--- a/mozjs-sys/src/jsglue.cpp
++++ b/mozjs-sys/src/jsglue.cpp
+@@ -1004,6 +1004,8 @@ void DeleteRootedObjectVector(JS::PersistentRootedObjectVector* v) { delete v; }
+ // nothing needed here
+ #elif defined(_MSC_VER)
+ // nothing needed here
++#elif defined(__plan9__)
++// 9space: see MallocSizeOf
+ #else
+ #  error "unsupported platform"
+ #endif
+@@ -1024,6 +1026,11 @@ static size_t MallocSizeOf(const void* aPtr) {
+   return _msize((void*)aPtr);
+ #elif defined(_MSC_VER)
+   return _msize((void*)aPtr);
++#elif defined(__plan9__)
++  // 9space (study): no malloc_usable_size in APE; 9front's msize would need
++  // to know which heap (std's malloc on libc's mallocalign) the block is from.
++  // Memory reports only: count nothing.
++  return 0;
+ #else
+ #  error "unsupported platform"
+ #endif

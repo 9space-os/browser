@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 21:33:37 +0100
+Subject: [PATCH 07/17] plan9 study: servo.rs, only the sandbox cfgs for plan9
+ (the bulk replacement had changed two unrelated OHOS cfgs)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/servo/servo.rs | 17 ++++++++++-------
+ 1 file changed, 10 insertions(+), 7 deletions(-)
+
+diff --git a/components/servo/servo.rs b/components/servo/servo.rs
+index 752eab77b39cdfd6cc9c329268f52de16997aa78..abd42c10eb05933ad5765060e14d082e2ba339df 100644
+--- a/components/servo/servo.rs
++++ b/components/servo/servo.rs
+@@ -22,7 +22,8 @@ use fonts::SystemFontService;
+     not(target_arch = "aarch64"),
+     not(target_arch = "riscv32"),
+     not(target_arch = "riscv64"),
+-    not(target_env = "ohos"), not(target_os = "plan9"),
++    not(target_env = "ohos"),
++    not(target_os = "plan9"), // 9space: no sandbox (gaol)
+ ))]
+ use gaol::sandbox::{ChildSandbox, ChildSandboxMethods};
+ #[cfg(feature = "multiprocess")]
+@@ -75,7 +76,7 @@ use servo_constellation::UnprivilegedContent;
+     not(target_arch = "aarch64"),
+     not(target_arch = "riscv32"),
+     not(target_arch = "riscv64"),
+-    not(target_env = "ohos"), not(target_os = "plan9"),
++    not(target_env = "ohos"),
+ ))]
+ use servo_constellation::content_process_sandbox_profile;
+ use servo_constellation::{
+@@ -117,7 +118,7 @@ use crate::webview_delegate::{
+ 
+ #[cfg(all(
+     feature = "media-gstreamer",
+-    not(any(target_os = "android", target_env = "ohos", target_os = "plan9" /* 9space: no sandbox */))
++    not(any(target_os = "android", target_env = "ohos"))
+ ))]
+ mod media_platform {
+     use servo_media_gstreamer::GStreamerBackend;
+@@ -157,7 +158,7 @@ mod media_platform {
+     }
+ }
+ 
+-#[cfg(target_env = "ohos", target_os = "plan9" /* 9space: no sandbox */)]
++#[cfg(target_env = "ohos")]
+ mod media_platform {
+     use servo_media_ohos::OhosBackend;
+ 
+@@ -168,7 +169,7 @@ mod media_platform {
+ }
+ 
+ #[cfg(all(
+-    not(target_env = "ohos"), not(target_os = "plan9"),
++    not(target_env = "ohos"),
+     not(all(feature = "media-gstreamer", not(target_os = "android")))
+ ))]
+ mod media_platform {
+@@ -1512,7 +1513,8 @@ pub fn run_content_process(token: String) {
+     not(target_arch = "aarch64"),
+     not(target_arch = "riscv32"),
+     not(target_arch = "riscv64"),
+-    not(target_env = "ohos"), not(target_os = "plan9"),
++    not(target_env = "ohos"),
++    not(target_os = "plan9"),
+ ))]
+ fn create_sandbox() {
+     ChildSandbox::new(content_process_sandbox_profile())
+@@ -1528,7 +1530,8 @@ fn create_sandbox() {
+     target_arch = "aarch64",
+     target_arch = "riscv32",
+     target_arch = "riscv64",
+-    target_env = "ohos", target_os = "plan9" /* 9space: no sandbox */,
++    target_env = "ohos",
++    target_os = "plan9", // 9space: no sandbox (gaol)
+ ))]
+ fn create_sandbox() {
+     panic!("Sandboxing is not supported on Windows, iOS, ARM, RISC-V targets and android.");

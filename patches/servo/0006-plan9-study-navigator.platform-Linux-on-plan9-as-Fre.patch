@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 21:31:59 +0100
+Subject: [PATCH 06/17] plan9 study: navigator.platform Linux on plan9 (as
+ FreeBSD)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/script/dom/navigator/navigatorinfo.rs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/components/script/dom/navigator/navigatorinfo.rs b/components/script/dom/navigator/navigatorinfo.rs
+index df2b4b466bea85b29b9cf8e406de87ad9d47379a..ece3f822bfb15c3fdd0e507968ae026a974c4221 100644
+--- a/components/script/dom/navigator/navigatorinfo.rs
++++ b/components/script/dom/navigator/navigatorinfo.rs
+@@ -46,7 +46,8 @@ pub(crate) fn Platform() -> DOMString {
+ }
+ 
+ #[expect(non_snake_case)]
+-#[cfg(any(target_os = "android", target_os = "linux", target_os = "freebsd"))]
++// 9space (Plan 9): "Linux" as for FreeBSD, for pages that branch on the platform
++#[cfg(any(target_os = "android", target_os = "linux", target_os = "freebsd", target_os = "plan9"))]
+ pub(crate) fn Platform() -> DOMString {
+     DOMString::from_static("Linux")
+ }

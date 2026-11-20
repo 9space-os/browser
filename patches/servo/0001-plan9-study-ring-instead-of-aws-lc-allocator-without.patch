@@ -1,0 +1,340 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 20:58:31 +0100
+Subject: [PATCH 01/17] plan9 study: ring instead of aws-lc, allocator without
+ malloc_usable_size, servoshot (headless), pins
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Cargo.toml                              |   1 +
+ components/allocator/lib.rs             |  10 +-
+ components/net/Cargo.toml               |  12 ++-
+ components/net/connector.rs             |   9 +-
+ components/net/subresource_integrity.rs |   4 +
+ ports/servoshell/Cargo.toml             |   2 +-
+ ports/servoshell/lib.rs                 |   7 +-
+ ports/servoshot/Cargo.toml              |  25 +++++
+ ports/servoshot/src/main.rs             | 138 ++++++++++++++++++++++++
+ 9 files changed, 201 insertions(+), 7 deletions(-)
+ create mode 100644 ports/servoshot/Cargo.toml
+ create mode 100644 ports/servoshot/src/main.rs
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 8b9ef094d3cb145779158a19d83c9ccac249a2ee..11fe530ba666a39942be464ddf26272af3d0d6ea 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -6,6 +6,7 @@ members = [
+     "components/xpath",
+     "ffi/capi",
+     "ports/servoshell",
++    "ports/servoshot",
+     "tests/capi",
+     "tests/unit/*",
+ ]
+diff --git a/components/allocator/lib.rs b/components/allocator/lib.rs
+index 765ba73c93bea26262c55db37e8bff105986e66a..e7c4dddd67bb1c16be66aaee0ee06ce98ae15442 100644
+--- a/components/allocator/lib.rs
++++ b/components/allocator/lib.rs
+@@ -171,7 +171,15 @@ mod platform {
+             size
+         }
+ 
+-        #[cfg(not(target_vendor = "apple"))]
++        // 9space (Plan 9): no malloc_usable_size (APE, the libc crate); memory
++        // reports only: count nothing
++        #[cfg(target_os = "plan9")]
++        {
++            let _ = ptr;
++            0
++        }
++
++        #[cfg(not(any(target_vendor = "apple", target_os = "plan9")))]
+         unsafe {
+             let size = libc::malloc_usable_size(ptr as *mut _);
+             #[cfg(feature = "allocation-tracking")]
+diff --git a/components/net/Cargo.toml b/components/net/Cargo.toml
+index 4dcc122a4a5888e6a7707c512a29e382059ba8a8..3a1c193ae1da30a4d15959cba07446d026444dce 100644
+--- a/components/net/Cargo.toml
++++ b/components/net/Cargo.toml
+@@ -22,7 +22,6 @@ test-util = ["hyper-util/server-graceful", "dep:servo-default-resources", "net_t
+ tracing = ["dep:tracing"]
+ 
+ [dependencies]
+-aws-lc-rs = { workspace = true }
+ async-compression = { workspace = true, features = ["brotli", "gzip", "tokio", "zlib", "zstd"] }
+ async-recursion = { workspace = true }
+ async-tungstenite = { workspace = true }
+@@ -67,7 +66,7 @@ rand = { workspace = true }
+ regex = { workspace = true }
+ resvg = { workspace = true }
+ rustc-hash = { workspace = true }
+-rustls = { workspace = true, features = ["aws-lc-rs"] }
++rustls = { workspace = true }
+ rustls-pki-types = { workspace = true }
+ rustls-platform-verifier = { workspace = true }
+ rusqlite = { workspace = true }
+@@ -107,6 +106,15 @@ net = { package = "servo-net", path = ".", features = ["devtools", "test-util"]
+ rustls = { workspace = true, features = ["aws-lc-rs"] }
+ servo-default-resources = { workspace = true }
+ 
++# 9space (Plan 9): ring instead of aws-lc (ring is ported, aws-lc-sys not)
++[target.'cfg(not(target_os = "plan9"))'.dependencies]
++aws-lc-rs = { workspace = true }
++rustls = { workspace = true, features = ["aws-lc-rs"] }
++
++[target.'cfg(target_os = "plan9")'.dependencies]
++ring = "0.17"
++rustls = { workspace = true, features = ["ring"] }
++
+ [lints]
+ workspace = true
+ 
+diff --git a/components/net/connector.rs b/components/net/connector.rs
+index a2f05f11d303a573bbc3d5681e33917af80e7bf6..1a45a9da3238bc0a38024184e605ba4fdb89c129 100644
+--- a/components/net/connector.rs
++++ b/components/net/connector.rs
+@@ -27,7 +27,12 @@ use log::warn;
+ use parking_lot::Mutex;
+ use rustls::client::danger::ServerCertVerifier;
+ use rustls::client::{ClientConnection, EchStatus};
+-use rustls::crypto::{CryptoProvider, aws_lc_rs};
++use rustls::crypto::CryptoProvider;
++#[cfg(not(target_os = "plan9"))]
++use rustls::crypto::aws_lc_rs as default_crypto;
++// 9space (Plan 9): ring (aws-lc-sys is not ported)
++#[cfg(target_os = "plan9")]
++use rustls::crypto::ring as default_crypto;
+ use rustls::{CipherSuite, ClientConfig, NamedGroup, ProtocolVersion};
+ use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
+ use servo_config::pref;
+@@ -401,7 +406,7 @@ static CRYPTO_PROVIDER_CACHE: LazyLock<Arc<CryptoProvider>> = LazyLock::new(|| {
+         // initializing servo, so this should never fail.
+         .unwrap_or_else(|| {
+             warn!("Default crypto provider not initialized before first access in connector.");
+-            Arc::new(aws_lc_rs::default_provider())
++            Arc::new(default_crypto::default_provider())
+         })
+ });
+ 
+diff --git a/components/net/subresource_integrity.rs b/components/net/subresource_integrity.rs
+index a3da212811a3042a05ca8f6c352d719d1a966c24..b45ce61982168702a75a8b9aa3069aedf5f53416 100644
+--- a/components/net/subresource_integrity.rs
++++ b/components/net/subresource_integrity.rs
+@@ -6,7 +6,11 @@ use std::iter::Filter;
+ use std::str::Split;
+ use std::sync::LazyLock;
+ 
++#[cfg(not(target_os = "plan9"))]
+ use aws_lc_rs::digest::{self};
++// 9space (Plan 9): ring's digest, the same interface
++#[cfg(target_os = "plan9")]
++use ring::digest::{self};
+ use base64::Engine;
+ use net_traits::response::{Response, ResponseBody, ResponseType};
+ use parking_lot::MutexGuard;
+diff --git a/ports/servoshell/Cargo.toml b/ports/servoshell/Cargo.toml
+index 9ef2278ee03a009a9a9d96ef28e77e4b3105b233..dd6b933e182732b5042c1a4af0c2cf11cc7ae834 100644
+--- a/ports/servoshell/Cargo.toml
++++ b/ports/servoshell/Cargo.toml
+@@ -95,7 +95,7 @@ libc = { workspace = true }
+ log = { workspace = true }
+ mime_guess = { workspace = true }
+ raw-window-handle = { workspace = true }
+-rustls = { workspace = true, features = ["aws-lc-rs"] }
++rustls = { workspace = true }
+ servo = { workspace = true, features = ["background_hang_monitor", "bluetooth", "testbinding"], default-features = false }
+ tokio = { workspace = true }
+ tracing = { workspace = true, optional = true }
+diff --git a/ports/servoshell/lib.rs b/ports/servoshell/lib.rs
+index 399e0c4fcc68a5c426ff981286ded466fcf9a03b..b9bbad6b3987c4daa46d3398369eb527e0203430 100644
+--- a/ports/servoshell/lib.rs
++++ b/ports/servoshell/lib.rs
+@@ -42,7 +42,12 @@ pub fn main() {
+ }
+ 
+ pub fn init_crypto() {
+-    rustls::crypto::aws_lc_rs::default_provider()
++    #[cfg(not(target_os = "plan9"))]
++    let provider = rustls::crypto::aws_lc_rs::default_provider();
++    // 9space (Plan 9): ring (aws-lc-sys is not ported)
++    #[cfg(target_os = "plan9")]
++    let provider = rustls::crypto::ring::default_provider();
++    provider
+         .install_default()
+         .expect("Error initializing crypto provider");
+ }
+diff --git a/ports/servoshot/Cargo.toml b/ports/servoshot/Cargo.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..08ad9ed62e2eb475cc319b063ce6e8d97c941809
+--- /dev/null
++++ b/ports/servoshot/Cargo.toml
+@@ -0,0 +1,25 @@
++[package]
++name = "servoshot"
++version = "0.1.0"
++edition.workspace = true
++license = "MPL-2.0"
++publish = false
++description = "9space study S3: headless Servo, a page to a PNG (SoftwareRenderingContext)"
++
++[features]
++default = ["js_jit"]
++js_jit = ["servo/js_jit"]
++
++[dependencies]
++dpi = { workspace = true }
++euclid = { workspace = true }
++image = { workspace = true }
++rustls = { workspace = true }
++servo = { workspace = true, default-features = false, features = ["bundled"] }
++url = { workspace = true }
++
++[target.'cfg(not(target_os = "plan9"))'.dependencies]
++rustls = { workspace = true, features = ["aws-lc-rs"] }
++
++[target.'cfg(target_os = "plan9")'.dependencies]
++rustls = { workspace = true, features = ["ring"] }
+diff --git a/ports/servoshot/src/main.rs b/ports/servoshot/src/main.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee13d34f44ccc2d83f9ddc71d094b50a825fca24
+--- /dev/null
++++ b/ports/servoshot/src/main.rs
+@@ -0,0 +1,138 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! 9space study S3: Servo without a window. Loads a URL into a WebView on a
++//! SoftwareRenderingContext (surfman, on 9space Mesa's surfaceless EGL), waits
++//! for the load to complete (and a while after), paints and writes the frame as
++//! a PNG. The page's console goes to stdout (for measurements through
++//! console.log). After the embedding example components/servo/examples/winit_minimal.rs.
++//!
++//! usage: servoshot URL OUT.png [WIDTHxHEIGHT] [SETTLE_MS] [TIMEOUT_S]
++
++use std::cell::Cell;
++use std::rc::Rc;
++use std::sync::{Arc, Condvar, Mutex};
++use std::time::{Duration, Instant};
++
++use dpi::PhysicalSize;
++use euclid::{Point2D, Size2D};
++use servo::{
++    ConsoleLogLevel, DeviceIntRect, EventLoopWaker, LoadStatus, RenderingContext, ServoBuilder,
++    SoftwareRenderingContext, WebView, WebViewBuilder, WebViewDelegate,
++};
++use url::Url;
++
++#[derive(Clone)]
++struct Waker(Arc<(Mutex<bool>, Condvar)>);
++
++impl EventLoopWaker for Waker {
++    fn clone_box(&self) -> Box<dyn EventLoopWaker> {
++        Box::new(self.clone())
++    }
++    fn wake(&self) {
++        let (m, c) = &*self.0;
++        *m.lock().unwrap() = true;
++        c.notify_all();
++    }
++}
++
++impl Waker {
++    /// until woken or the time is up
++    fn wait(&self, t: Duration) {
++        let (m, c) = &*self.0;
++        let mut woken = m.lock().unwrap();
++        if !*woken {
++            woken = c.wait_timeout(woken, t).unwrap().0;
++        }
++        *woken = false;
++    }
++}
++
++struct Delegate {
++    t0: Instant,
++    complete: Cell<Option<Instant>>,
++    frames: Cell<u64>,
++}
++
++impl WebViewDelegate for Delegate {
++    fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
++        eprintln!("servoshot: {:?} at {:?}", status, self.t0.elapsed());
++        if status == LoadStatus::Complete && self.complete.get().is_none() {
++            self.complete.set(Some(Instant::now()));
++        }
++    }
++    fn notify_new_frame_ready(&self, _: WebView) {
++        self.frames.set(self.frames.get() + 1);
++    }
++    fn show_console_message(&self, _: WebView, level: ConsoleLogLevel, message: String) {
++        println!("console {level:?}: {message}");
++    }
++}
++
++fn main() {
++    let a: Vec<String> = std::env::args().collect();
++    if a.len() < 3 {
++        eprintln!("usage: servoshot URL OUT.png [WIDTHxHEIGHT] [SETTLE_MS] [TIMEOUT_S]");
++        std::process::exit(1);
++    }
++    let url = Url::parse(&a[1]).expect("servoshot: url");
++    let (w, h) = a
++        .get(3)
++        .and_then(|s| s.split_once('x'))
++        .map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap()))
++        .unwrap_or((1024u32, 768u32));
++    let settle = Duration::from_millis(a.get(4).and_then(|s| s.parse().ok()).unwrap_or(1000));
++    let timeout = Duration::from_secs(a.get(5).and_then(|s| s.parse().ok()).unwrap_or(120));
++
++    #[cfg(not(target_os = "plan9"))]
++    let provider = rustls::crypto::aws_lc_rs::default_provider();
++    #[cfg(target_os = "plan9")]
++    let provider = rustls::crypto::ring::default_provider();
++    provider.install_default().expect("servoshot: crypto provider");
++
++    let t0 = Instant::now();
++    let rc = Rc::new(
++        SoftwareRenderingContext::new(PhysicalSize::new(w, h))
++            .expect("servoshot: SoftwareRenderingContext (surfman)"),
++    );
++    rc.make_current().expect("servoshot: make_current");
++    eprintln!("servoshot: rendering context at {:?}", t0.elapsed());
++
++    let waker = Waker(Arc::new((Mutex::new(false), Condvar::new())));
++    let servo = ServoBuilder::default()
++        .event_loop_waker(Box::new(waker.clone()))
++        .build();
++    servo.setup_logging();
++    eprintln!("servoshot: servo at {:?}", t0.elapsed());
++
++    let d = Rc::new(Delegate { t0, complete: Cell::new(None), frames: Cell::new(0) });
++    let webview = WebViewBuilder::new(&servo, rc.clone())
++        .url(url)
++        .delegate(d.clone())
++        .build();
++
++    loop {
++        waker.wait(Duration::from_millis(50));
++        servo.spin_event_loop();
++        if let Some(c) = d.complete.get() {
++            if c.elapsed() >= settle {
++                break;
++            }
++        }
++        if t0.elapsed() > timeout {
++            eprintln!("servoshot: timeout, the load did not complete");
++            std::process::exit(2);
++        }
++    }
++    webview.paint();
++    let rect = DeviceIntRect::from_origin_and_size(Point2D::zero(), Size2D::new(w as i32, h as i32));
++    let img = rc.read_to_image(rect).expect("servoshot: read_to_image");
++    img.save(&a[2]).expect("servoshot: save");
++    eprintln!(
++        "servoshot: {} written, {} frames, total {:?}",
++        a[2],
++        d.frames.get(),
++        t0.elapsed()
++    );
++}

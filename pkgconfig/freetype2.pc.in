@@ -1,0 +1,10 @@
+# browser (build.sh writes the .pc with the tree's path): the tree's FreeType (APE, static) for freetype-sys' pkg-config probe
+prefix=@TREE@
+libdir=${prefix}/amd64/lib.gcc/ape
+includedir=${prefix}/sys/include/ape
+
+Name: FreeType 2
+Description: the 9space tree's FreeType 2.15.0 (sys/src/freetype)
+Version: 27.0.18
+Libs: -L${libdir} -lfreetype
+Cflags: -I${includedir}/freetype2

@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 17 Nov 2026 10:50:38 +0100
+Subject: [PATCH 13/17] plan9 study: servoshot writes the frame on timeout too
+ (real sites that never complete)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ports/servoshot/src/main.rs | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/ports/servoshot/src/main.rs b/ports/servoshot/src/main.rs
+index 2f917f2f4af7336d2fe1a1b3c778ee8319a803ba..ac1a8080a54559c5536d7caf250e877434e207bf 100644
+--- a/ports/servoshot/src/main.rs
++++ b/ports/servoshot/src/main.rs
+@@ -139,6 +139,7 @@ fn main() {
+         .delegate(d.clone())
+         .build();
+ 
++    let mut timed_out = false;
+     loop {
+         waker.wait(Duration::from_millis(50));
+         servo.spin_event_loop();
+@@ -155,8 +156,10 @@ fn main() {
+             }
+         }
+         if t0.elapsed() > timeout {
+-            eprintln!("servoshot: timeout, the load did not complete");
+-            std::process::exit(2);
++            // real sites may never complete (long polls, lazy loads): the frame as it is
++            eprintln!("servoshot: timeout at {:?}, the load did not complete", t0.elapsed());
++            timed_out = true;
++            break;
+         }
+     }
+     webview.paint();
+@@ -169,4 +172,7 @@ fn main() {
+         d.frames.get(),
+         t0.elapsed()
+     );
++    if timed_out {
++        std::process::exit(2);
++    }
+ }

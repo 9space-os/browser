@@ -1,0 +1,239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 20:02:35 +0100
+Subject: [PATCH 4/5] plan9: the JIT (feature jit): executable memory from a
+ segment, no W^X, no wasm signals
+
+- jit/ProcessExecutableMemory: a plan9 branch: reserve = memfd_create + mmap MAP_SHARED
+  (APE's shared memory object, a segment(3) segment every proc gets) + segflush (the
+  kernel maps its pages executable); commit nothing, decommit segfree;
+  MaxCodeBytesPerProcess 140 MB (APE reserves 256 MB a segment)
+- JitOptions: writeProtectCode false and not to be switched on (no per-page protection)
+- wasm/WasmSignalHandlers: no signal handlers on plan9 (no ucontext from APE's notes):
+  wasm off, the JS JIT unaffected
+- makefile.cargo: plan9 with the feature jit builds the JIT, without it PBL
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mozjs-sys/makefile.cargo                      | 14 ++---
+ mozjs-sys/mozjs/js/src/jit/JitOptions.cpp     |  9 ++-
+ .../js/src/jit/ProcessExecutableMemory.cpp    | 59 ++++++++++++++++++-
+ .../js/src/jit/ProcessExecutableMemory.h      |  3 +-
+ .../mozjs/js/src/wasm/WasmSignalHandlers.cpp  | 19 ++++--
+ 5 files changed, 86 insertions(+), 18 deletions(-)
+
+diff --git a/mozjs-sys/makefile.cargo b/mozjs-sys/makefile.cargo
+index 4d16a1e4e2605074ed79afd379ce1fe7b38737f2..5c3f6d3eabadafff01c37179e9a1b80ea96acc91 100644
+--- a/mozjs-sys/makefile.cargo
++++ b/mozjs-sys/makefile.cargo
+@@ -125,16 +125,16 @@ ifneq ($(HOST),$(TARGET))
+         endif
+     endif
+ 
+-    # 9space (Plan 9): no executable memory (APE's mmap refuses PROT_EXEC), so the
+-    # portable baseline interpreter instead of the JIT; CC/CXX/AR come from cc-rs'
++    # 9space (Plan 9): with the feature jit, the JIT (executable memory from a segment
++    # made executable by segflush: jit/ProcessExecutableMemory.cpp); without it the
++    # portable baseline interpreter; CC/CXX/AR come from cc-rs'
+     # CC_<target> & co. (x86_64-pc-plan9-gcc of 9space's gcc). No hardening:
+     # APE has no __stack_chk_guard/__stack_chk_fail (-fstack-protector).
+     ifneq (,$(findstring -plan9,$(TARGET)))
+-        CONFIGURE_FLAGS += \
+-            --enable-portable-baseline-interp \
+-            --disable-jit \
+-            --disable-hardening \
+-            $(NULL)
++        CONFIGURE_FLAGS += --disable-hardening
++        ifeq (,$(CARGO_FEATURE_JIT))
++            CONFIGURE_FLAGS += --enable-portable-baseline-interp --disable-jit
++        endif
+     endif
+ 
+ 	ifeq (android,$(findstring android,$(TARGET)))
+diff --git a/mozjs-sys/mozjs/js/src/jit/JitOptions.cpp b/mozjs-sys/mozjs/js/src/jit/JitOptions.cpp
+index 42f11a5d19bff991e1dcda8b4b14269a19968d25..ec6814b5ed97eb5b9dd32223a1492e9d0c81bf21 100644
+--- a/mozjs-sys/mozjs/js/src/jit/JitOptions.cpp
++++ b/mozjs-sys/mozjs/js/src/jit/JitOptions.cpp
+@@ -312,7 +312,8 @@ DefaultJitOptions::DefaultJitOptions() {
+   // Whether the W^X policy is enforced to mark JIT code pages as either
+   // writable or executable but never both at the same time. On Apple Silicon
+   // this must always be false because we use pthread_jit_write_protect_np.
+-#ifdef JS_USE_APPLE_FAST_WX
++#if defined(JS_USE_APPLE_FAST_WX) || defined(__plan9__)
++  // 9space: no per-page protection (ProcessExecutableMemory.cpp)
+   SET_DEFAULT(writeProtectCode, false);
+ #else
+   SET_DEFAULT(writeProtectCode, true);
+@@ -471,7 +472,11 @@ void DefaultJitOptions::resetNormalIonWarmUpThreshold() {
+ }
+ 
+ void DefaultJitOptions::maybeSetWriteProtectCode(bool val) {
+-#ifdef JS_USE_APPLE_FAST_WX
++#if defined(__plan9__)
++  // 9space: no per-page protection; W^X cannot be switched on
++  (void)val;
++  MOZ_ASSERT(!writeProtectCode);
++#elif defined(JS_USE_APPLE_FAST_WX)
+   // On Apple Silicon we always use pthread_jit_write_protect_np, or
+   // be_memory_inline_jit_restrict_*.
+   MOZ_ASSERT(!writeProtectCode);
+diff --git a/mozjs-sys/mozjs/js/src/jit/ProcessExecutableMemory.cpp b/mozjs-sys/mozjs/js/src/jit/ProcessExecutableMemory.cpp
+index c2028b3974ef68f61a892f98fb02598d6525f66b..0be1353fc1738e87e7ebecbe9bd14d967d1e151d 100644
+--- a/mozjs-sys/mozjs/js/src/jit/ProcessExecutableMemory.cpp
++++ b/mozjs-sys/mozjs/js/src/jit/ProcessExecutableMemory.cpp
+@@ -29,6 +29,13 @@
+ 
+ #ifdef XP_WIN
+ #  include "mozilla/StackWalk_windows.h"
++#elif defined(__plan9__)
++#  include <fcntl.h>
++#  include <sys/mman.h>
++#  include <unistd.h>
++// APE's own calls (ape/lib/ap/plan9/sys9.h), in libap
++extern "C" int _SEGFLUSH(void*, unsigned long);
++extern "C" int _SEGFREE(void*, unsigned long);
+ #elif defined(__wasi__)
+ #  if defined(JS_CODEGEN_WASM32)
+ #    include <cstdlib>
+@@ -392,6 +399,52 @@ static void DecommitPages(void* addr, size_t bytes) {
+     MOZ_CRASH("DecommitPages failed");
+   }
+ }
++#elif defined(__plan9__)
++// 9space (Plan 9): the kernel maps a segment's pages executable once segflush(2)
++// was called on it (flushme): writable and executable at once, the segment
++// whole. No per-page protection, no PROT_NONE: JitOptions.writeProtectCode is
++// false here (as on Apple Silicon), commit is nothing (pages come when touched),
++// decommit is segfree(2). The segment is a shared memory object of APE's
++// (memfd_create + mmap MAP_SHARED, segment(3)): APE attaches it in a proc made
++// before it when that proc faults on it (__shmfault); a segment of our own
++// (segattach) would be missing in those procs. Its descriptor stays open: the
++// segment lives as long as the process.
++static void* ReserveProcessExecutableMemory(size_t bytes) {
++  int fd = memfd_create("js-executable-memory", 0);
++  if (fd < 0) {
++    return nullptr;
++  }
++  if (ftruncate(fd, off_t(bytes)) != 0) {
++    close(fd);
++    return nullptr;
++  }
++  void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++  if (p == MAP_FAILED) {
++    close(fd);
++    return nullptr;
++  }
++  if (_SEGFLUSH(p, bytes) < 0) {
++    munmap(p, bytes);
++    close(fd);
++    return nullptr;
++  }
++  return p;
++}
++
++static void DeallocateProcessExecutableMemory(void* addr, size_t bytes) {
++  munmap(addr, bytes);
++}
++
++[[nodiscard]] static bool CommitPages(void* addr, size_t bytes,
++                                      ProtectionSetting protection) {
++  return true;
++}
++
++static void DecommitPages(void* addr, size_t bytes) {
++  // the pages go; touched again they come back zeroed
++  _SEGFREE(addr, bytes);
++}
++
+ #elif defined(__wasi__)
+ #  if defined(JS_CODEGEN_WASM32)
+ static void* ReserveProcessExecutableMemory(size_t bytes) {
+@@ -426,7 +479,7 @@ static void DecommitPages(void* addr, size_t bytes) {
+   MOZ_CRASH("NYI for WASI.");
+ }
+ #  endif
+-#else  // !XP_WIN && !__wasi__
++#else  // !XP_WIN && !__wasi__ && !__plan9__
+ #  ifndef MAP_NORESERVE
+ #    define MAP_NORESERVE 0
+ #  endif
+@@ -979,7 +1032,9 @@ bool js::jit::ReprotectRegion(void* start, size_t size,
+   MOZ_CRASH("writeProtectCode should always be false on Apple Silicon");
+ #  endif
+ 
+-#  ifdef XP_WIN
++#  if defined(__plan9__)
++  MOZ_CRASH("9space: writeProtectCode is always false (no per-page protection)");
++#  elif defined(XP_WIN)
+   DWORD flags = ProtectionSettingToFlags(protection);
+   // This is a essentially a VirtualProtect, but with lighter impact on
+   // antivirus analysis. See bug 1823634.
+diff --git a/mozjs-sys/mozjs/js/src/jit/ProcessExecutableMemory.h b/mozjs-sys/mozjs/js/src/jit/ProcessExecutableMemory.h
+index 4a08d4a6238f6faaccd725ce2f6f6ffe1156c5d1..c6de430a909cb227b33b9d03bd4eac8688dd4541 100644
+--- a/mozjs-sys/mozjs/js/src/jit/ProcessExecutableMemory.h
++++ b/mozjs-sys/mozjs/js/src/jit/ProcessExecutableMemory.h
+@@ -16,7 +16,8 @@ namespace jit {
+ 
+ // Limit on the number of bytes of executable memory to prevent JIT spraying
+ // attacks.
+-#if JS_BITS_PER_WORD == 32
++#if JS_BITS_PER_WORD == 32 || defined(__plan9__)
++// (9space: APE's shared memory objects reserve 256 MB of addresses: less here)
+ static const size_t MaxCodeBytesPerProcess = 140 * 1024 * 1024;
+ #else
+ // This is the largest number which satisfies various alignment static
+diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
+index 817f93cc6c08f86a538aa36807e17203842239c5..4e267d4c075cc39c65baf0f6ddf711bba0801543 100644
+--- a/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
++++ b/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
+@@ -39,7 +39,14 @@
+ using namespace js;
+ using namespace js::wasm;
+ 
+-#if !defined(JS_CODEGEN_NONE)
++// 9space (Plan 9): APE's notes give no ucontext to read and set registers in, so
++// no wasm trap handling by signals: EnsureFullSignalHandlers says no, and wasm is
++// off (HasSupport); the JS JIT does not need them.
++#if defined(JS_CODEGEN_NONE) || defined(__plan9__)
++#  define WASM_NO_SIGNAL_HANDLERS 1
++#endif
++
++#if !defined(WASM_NO_SIGNAL_HANDLERS)
+ 
+ // =============================================================================
+ // This following pile of macros and includes defines the ToRegisterState() and
+@@ -861,10 +868,10 @@ struct InstallState {
+ MOZ_RUNINIT static ExclusiveData<InstallState> sEagerInstallState(
+     mutexid::WasmSignalInstallState);
+ 
+-#endif  // !(JS_CODEGEN_NONE)
++#endif  // !WASM_NO_SIGNAL_HANDLERS
+ 
+ void wasm::EnsureEagerProcessSignalHandlers() {
+-#ifdef JS_CODEGEN_NONE
++#ifdef WASM_NO_SIGNAL_HANDLERS
+   // If there is no JIT, then there should be no Wasm signal handlers.
+   return;
+ #else
+@@ -939,7 +946,7 @@ void wasm::EnsureEagerProcessSignalHandlers() {
+ #endif
+ }
+ 
+-#ifndef JS_CODEGEN_NONE
++#ifndef WASM_NO_SIGNAL_HANDLERS
+ MOZ_RUNINIT static ExclusiveData<InstallState> sLazyInstallState(
+     mutexid::WasmSignalInstallState);
+ 
+@@ -979,10 +986,10 @@ static bool EnsureLazyProcessSignalHandlers() {
+   lazyInstallState->success = true;
+   return true;
+ }
+-#endif  // JS_CODEGEN_NONE
++#endif  // WASM_NO_SIGNAL_HANDLERS
+ 
+ bool wasm::EnsureFullSignalHandlers(JSContext* cx) {
+-#ifdef JS_CODEGEN_NONE
++#ifdef WASM_NO_SIGNAL_HANDLERS
+   return false;
+ #else
+   if (cx->wasm().triedToInstallSignalHandlers) {

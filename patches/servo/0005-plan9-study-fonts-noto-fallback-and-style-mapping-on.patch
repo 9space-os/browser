@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 21:30:31 +0100
+Subject: [PATCH 05/17] plan9 study: fonts' noto fallback and style mapping on
+ plan9
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/fonts/font.rs         | 2 +-
+ components/fonts/platform/mod.rs | 8 ++++----
+ 2 files changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/components/fonts/font.rs b/components/fonts/font.rs
+index da6d2d0807beaf1e68a6dc8b3bdd18d8f3675f38..11eaf0b43fe12634517247dd7081442a828fd1ff 100644
+--- a/components/fonts/font.rs
++++ b/components/fonts/font.rs
+@@ -1138,7 +1138,7 @@ pub struct FontBaseline {
+ /// let mapped_weight = apply_font_config_to_style_mapping(&mapping, weight as f64);
+ /// ```
+ #[cfg(all(
+-    any(target_os = "linux", target_os = "macos", target_os = "freebsd"),
++    any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "plan9"),
+     not(target_env = "ohos")
+ ))]
+ pub(crate) fn map_platform_values_to_style_values(mapping: &[(f64, f64)], value: f64) -> f64 {
+diff --git a/components/fonts/platform/mod.rs b/components/fonts/platform/mod.rs
+index c704f8460276f82c6526b6f168960fa45a28c23a..411b546edfc0b76683ab3e69c3acec65396fd65c 100644
+--- a/components/fonts/platform/mod.rs
++++ b/components/fonts/platform/mod.rs
+@@ -3,20 +3,20 @@
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
+ #[cfg(all(
+-    any(target_os = "linux", target_os = "macos", target_os = "freebsd"),
++    any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "plan9"),
+     not(target_os = "android"),
+     not(target_env = "ohos")
+ ))]
+ use servo_base::text::{UnicodeBlock, UnicodeBlockMethod};
+ #[cfg(all(
+-    any(target_os = "linux", target_os = "macos", target_os = "freebsd"),
++    any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "plan9"),
+     not(target_os = "android"),
+     not(target_env = "ohos")
+ ))]
+ use unicode_script::Script;
+ 
+ #[cfg(all(
+-    any(target_os = "linux", target_os = "macos", target_os = "freebsd"),
++    any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "plan9"),
+     not(target_os = "android"),
+     not(target_env = "ohos")
+ ))]
+@@ -45,7 +45,7 @@ mod windows {
+ }
+ 
+ #[cfg(all(
+-    any(target_os = "linux", target_os = "macos", target_os = "freebsd"),
++    any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "plan9"),
+     not(target_os = "android"),
+     not(target_env = "ohos")
+ ))]

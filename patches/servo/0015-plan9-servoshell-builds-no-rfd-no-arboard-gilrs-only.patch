@@ -1,0 +1,173 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 17 Nov 2026 16:58:42 +0100
+Subject: [PATCH 15/17] plan9: servoshell builds (no rfd, no arboard, gilrs
+ only with gamepad, dummy hang sampler, config dir $home/lib/servo, egui
+ default fonts, abort for hard-fail)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/background_hang_monitor/lib.rs |  3 ++-
+ ports/servoshell/Cargo.toml               | 14 ++++++++++----
+ ports/servoshell/desktop/dialog.rs        | 16 ++++++++++++++++
+ ports/servoshell/desktop/event_loop.rs    |  1 +
+ ports/servoshell/desktop/gui.rs           |  6 ++++++
+ ports/servoshell/panic_hook.rs            |  4 ++++
+ ports/servoshell/prefs.rs                 |  9 +++++++++
+ 7 files changed, 48 insertions(+), 5 deletions(-)
+
+diff --git a/components/background_hang_monitor/lib.rs b/components/background_hang_monitor/lib.rs
+index 41eaef6ca9cd71e36f5c886380b644fd3a7d3707..cce33f8b8420011da6958c73cd7890c6927249c9 100644
+--- a/components/background_hang_monitor/lib.rs
++++ b/components/background_hang_monitor/lib.rs
+@@ -37,7 +37,8 @@ pub use self::background_hang_monitor::*;
+         )
+     ),
+     all(target_os = "windows", target_arch = "aarch64"),
+-    target_os = "freebsd"
++    target_os = "freebsd",
++    target_os = "plan9"
+ ))]
+ pub(crate) use crate::sampler::DummySampler as SamplerImpl;
+ #[cfg(all(
+diff --git a/ports/servoshell/Cargo.toml b/ports/servoshell/Cargo.toml
+index dd6b933e182732b5042c1a4af0c2cf11cc7ae834..9604746bdb7639600e21c3225c56664e072b9897 100644
+--- a/ports/servoshell/Cargo.toml
++++ b/ports/servoshell/Cargo.toml
+@@ -61,7 +61,7 @@ bundled_freetype = ["servo/bundled_freetype"]
+ crown = ["servo/crown"]
+ debugmozjs = ["servo/debugmozjs"]
+ devtools = ["servo/devtools"]
+-gamepad = ["servo/gamepad"]
++gamepad = ["servo/gamepad", "dep:gilrs"]
+ jitspew = ["servo/jitspew"]
+ js_backtrace = ["servo/js_backtrace"]
+ js_jit = ["servo/js_jit"]
+@@ -143,19 +143,25 @@ surfman = { workspace = true, features = ["sm-angle-default"] }
+ [target.'cfg(not(any(target_os = "android", target_env = "ohos")))'.dependencies]
+ dirs = { workspace = true }
+ egui = { workspace = true }
+-egui-winit = { workspace = true, features = ["accesskit", "clipboard", "wayland"] }
+ egui_glow = { workspace = true, features = ["winit"] }
+-gilrs = { workspace = true }
++gilrs = { workspace = true, optional = true }
+ glow = { workspace = true }
+ headers = { workspace = true }
+ itertools = { workspace = true }
+-rfd = { workspace = true }
+ serde_json = { workspace = true }
+ # For optional feature servo-allocator/use-jemalloc and servo-allocator/allocation-tracking
+ servo-allocator = { workspace = true }
+ surfman = { workspace = true, features = ["sm-x11"] }
+ winit = { workspace = true }
+ 
++# 9space (Plan 9): no file dialogs (rfd) and no arboard clipboard (egui-winit's "clipboard")
++[target.'cfg(not(any(target_os = "android", target_env = "ohos", target_os = "plan9")))'.dependencies]
++egui-winit = { workspace = true, features = ["accesskit", "clipboard", "wayland"] }
++rfd = { workspace = true }
++
++[target.'cfg(target_os = "plan9")'.dependencies]
++egui-winit = { workspace = true, features = ["accesskit"] }
++
+ [target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos"))'.dependencies]
+ signal-hook-registry = { workspace = true }
+ 
+diff --git a/ports/servoshell/desktop/dialog.rs b/ports/servoshell/desktop/dialog.rs
+index 617c210634c929678ff47b3011741d34e52d55b3..c8e1cdbd38ed2de5a6cceff3ce1b831c5c22269f 100644
+--- a/ports/servoshell/desktop/dialog.rs
++++ b/ports/servoshell/desktop/dialog.rs
+@@ -10,6 +10,7 @@ use std::task::{Context, Poll, Waker};
+ use egui::{Area, Button, CornerRadius, Frame, Id, Modal, Order, RichText, Sense, Stroke, Vec2};
+ use itertools::Either;
+ use log::{error, warn};
++#[cfg(not(target_os = "plan9"))]
+ use rfd::AsyncFileDialog;
+ use servo::{
+     AlertDialog, AuthenticationRequest, BluetoothDeviceSelectionRequest, ColorPicker,
+@@ -60,6 +61,21 @@ pub enum Dialog {
+ }
+ 
+ impl Dialog {
++    /// 9space (Plan 9): no native file dialog (rfd has no backend); the picker is cancelled.
++    #[cfg(target_os = "plan9")]
++    pub fn new_file_dialog(
++        file_picker: FilePicker,
++        _window: &WinitWindow,
++        waker: RepaintEventLoopWaker,
++    ) -> Self {
++        Dialog::File {
++            future: Box::pin(async { None }),
++            waker: Waker::from(Arc::new(waker)),
++            maybe_picker: Some(file_picker),
++        }
++    }
++
++    #[cfg(not(target_os = "plan9"))]
+     pub fn new_file_dialog(
+         file_picker: FilePicker,
+         window: &WinitWindow,
+diff --git a/ports/servoshell/desktop/event_loop.rs b/ports/servoshell/desktop/event_loop.rs
+index 9051c80f60993b6d2e80d083f12ac75564c4eea1..0236290a8fa03e6e0b2e164eb4a0247a621bcba4 100644
+--- a/ports/servoshell/desktop/event_loop.rs
++++ b/ports/servoshell/desktop/event_loop.rs
+@@ -8,6 +8,7 @@ use std::sync::{Arc, Condvar, Mutex};
+ use std::task::Wake;
+ use std::time;
+ 
++#[cfg(feature = "gamepad")]
+ use gilrs::Event;
+ use log::warn;
+ use servo::EventLoopWaker;
+diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
+index 5ede9d35126e079661c21fd0d1504b3ccb0506d0..00170095a335a9bb5816db351b4cd406d836eb77 100644
+--- a/ports/servoshell/desktop/gui.rs
++++ b/ports/servoshell/desktop/gui.rs
+@@ -204,6 +204,12 @@ fn configure_fonts() -> FontDefinitions {
+     ])
+ }
+ 
++/// 9space (Plan 9): egui's own fonts (no CJK fallback yet)
++#[cfg(target_os = "plan9")]
++fn configure_fonts() -> FontDefinitions {
++    FontDefinitions::default()
++}
++
+ #[cfg(target_os = "macos")]
+ fn configure_fonts() -> FontDefinitions {
+     load_cjk_fonts(&[
+diff --git a/ports/servoshell/panic_hook.rs b/ports/servoshell/panic_hook.rs
+index 662cb7ba80d094ac75edbd2f0f2f305aa659b443..43789c19230bc80daadcac4b2c774bfc52fc8014 100644
+--- a/ports/servoshell/panic_hook.rs
++++ b/ports/servoshell/panic_hook.rs
+@@ -47,7 +47,11 @@ pub(crate) fn panic_hook(info: &PanicHookInfo) {
+         if opts::get().hard_fail && !opts::get().multiprocess {
+             // When we are exiting due to a hard-failure mode, we trigger a segfault so that crash
+             // tests detect that we crashed. If we exit normally it just looks like a non-crash exit.
++            #[cfg(not(target_os = "plan9"))]
+             raise_signal_or_exit_with_error(libc::SIGSEGV);
++            // 9space (Plan 9): no signals; abort ends the process abnormally
++            #[cfg(target_os = "plan9")]
++            std::process::abort();
+         }
+         error!("{}", msg);
+     }
+diff --git a/ports/servoshell/prefs.rs b/ports/servoshell/prefs.rs
+index 67a8bbbbb533e63ec1994070a9e7ec1240ab26c4..b5a91bf6421cbdc357251a655ed2c223e2ed75fc 100644
+--- a/ports/servoshell/prefs.rs
++++ b/ports/servoshell/prefs.rs
+@@ -155,6 +155,15 @@ pub fn default_config_dir() -> Option<PathBuf> {
+ }
+ 
+ /// Overrides the default preference dir
++/// 9space (Plan 9): $home/lib/servo
++#[cfg(target_os = "plan9")]
++pub fn default_config_dir() -> Option<PathBuf> {
++    let mut config_dir = PathBuf::from(std::env::var_os("home")?);
++    config_dir.push("lib");
++    config_dir.push("servo");
++    Some(config_dir)
++}
++
+ #[cfg(any(target_os = "android", target_env = "ohos"))]
+ pub(crate) static DEFAULT_CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
+ #[cfg(any(target_os = "android", target_env = "ohos"))]

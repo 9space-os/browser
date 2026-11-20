@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 17 Nov 2026 18:03:06 +0100
+Subject: [PATCH 16/17] plan9: clipboard through /dev/snarf (wsys, rio)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/servo/clipboard_delegate.rs | 48 +++++++++++++++++++++++---
+ 1 file changed, 44 insertions(+), 4 deletions(-)
+
+diff --git a/components/servo/clipboard_delegate.rs b/components/servo/clipboard_delegate.rs
+index c4125b166c39a05ca0eb1537e7186616d4b8449b..8dd7546fb7584c8b56845b8da7da78c2e6161c18 100644
+--- a/components/servo/clipboard_delegate.rs
++++ b/components/servo/clipboard_delegate.rs
+@@ -111,7 +111,7 @@ mod fallback_clipboard {
+ 
+ #[cfg(all(
+     feature = "clipboard",
+-    not(any(target_os = "android", target_env = "ohos"))
++    not(any(target_os = "android", target_env = "ohos", target_os = "plan9"))
+ ))]
+ mod clipboard {
+     use std::sync::OnceLock;
+@@ -195,9 +195,49 @@ mod clipboard {
+     }
+ }
+ 
+-#[cfg(any(
+-    not(feature = "clipboard"),
+-    all(feature = "clipboard", target_os = "android")
++/// 9space (Plan 9): the window system's snarf buffer, /dev/snarf of the name space (rio,
++/// wsys); with the feature or without, it needs no crate.
++#[cfg(target_os = "plan9")]
++mod clipboard {
++    use std::io::Write;
++
++    use super::StringRequest;
++
++    const SNARF: &str = "/dev/snarf";
++
++    pub(super) fn clear() {
++        set_text(String::new());
++    }
++
++    pub(super) fn get_text(request: StringRequest) {
++        match std::fs::read(SNARF) {
++            Ok(bytes) => request.success(String::from_utf8_lossy(&bytes).into_owned()),
++            Err(error) => {
++                log::warn!("{SNARF}: {error}");
++                request.success(String::new());
++            },
++        }
++    }
++
++    pub(super) fn set_text(new_contents: String) {
++        // /dev/snarf takes the new contents when it is opened for writing (truncated)
++        let result = std::fs::OpenOptions::new()
++            .write(true)
++            .truncate(true)
++            .open(SNARF)
++            .and_then(|mut file| file.write_all(new_contents.as_bytes()));
++        if let Err(error) = result {
++            log::warn!("{SNARF}: {error}");
++        }
++    }
++}
++
++#[cfg(all(
++    not(target_os = "plan9"),
++    any(
++        not(feature = "clipboard"),
++        all(feature = "clipboard", target_os = "android")
++    )
+ ))]
+ mod clipboard {
+     use super::StringRequest;

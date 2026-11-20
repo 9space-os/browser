@@ -1,0 +1,11 @@
+# browser (build.sh writes the .pc with the tree's path): the tree's zlib (1.4, sys/src/cmd/gs/zlib; APE's libz.a). Since 2026-11-16
+# 22:40 Mesa's libvulkan.a no longer carries its own zlib but takes this one.
+prefix=@TREE@
+libdir=${prefix}/amd64/lib.gcc/ape
+includedir=${prefix}/sys/include/ape
+
+Name: zlib
+Description: the 9space tree's zlib 1.4
+Version: 1.4.0
+Libs: -L${libdir} -lz
+Cflags: -I${includedir}

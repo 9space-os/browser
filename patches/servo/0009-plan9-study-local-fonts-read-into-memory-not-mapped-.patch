@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 23:19:11 +0100
+Subject: [PATCH 09/17] plan9 study: local fonts read into memory, not mapped
+ (memmap2's stub on plan9 always failed: no text)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/fonts/platform/freetype/font.rs         | 11 ++++++++++-
+ .../fonts/platform/freetype/freetype_face.rs       | 12 ++++++++++--
+ components/shared/fonts/font_identifier.rs         | 14 ++++++++++++++
+ 3 files changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/components/fonts/platform/freetype/font.rs b/components/fonts/platform/freetype/font.rs
+index ad45955004caa337b8026cc1bf9c5f059f308bbb..2ead74c943b2fb112103aad5270e03a168a4609d 100644
+--- a/components/fonts/platform/freetype/font.rs
++++ b/components/fonts/platform/freetype/font.rs
+@@ -2,6 +2,7 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
++#[cfg(not(target_os = "plan9"))]
+ use std::fs::File;
+ 
+ use app_units::Au;
+@@ -13,6 +14,7 @@ use freetype_sys::{
+     FT_ULong, FT_Vector,
+ };
+ use log::debug;
++#[cfg(not(target_os = "plan9"))]
+ use memmap2::Mmap;
+ use parking_lot::ReentrantMutex;
+ use read_fonts::types::Tag;
+@@ -102,12 +104,19 @@ impl PlatformFontMethods for PlatformFont {
+     ) -> Result<PlatformFont, &'static str> {
+         let library = FreeTypeLibraryHandle::get().lock();
+ 
++        #[cfg(not(target_os = "plan9"))]
+         let Ok(memory_mapped_font_data) = File::open(&*font_identifier.path)
+             .and_then(|file| unsafe { Mmap::map(&file) })
+             .map(Arc::new)
+         else {
+             return Err("Could not memory map font");
+         };
++        // 9space (Plan 9): read, not mapped (see LocalFontBytes)
++        #[cfg(target_os = "plan9")]
++        let Ok(memory_mapped_font_data) = std::fs::read(&*font_identifier.path).map(Arc::new)
++        else {
++            return Err("Could not read font");
++        };
+ 
+         let face_index = font_identifier.face_index_for_freetype();
+         let face = FreeTypeFace::new_from_memory(
+@@ -423,7 +432,7 @@ impl PlatformFont {
+ #[derive(Clone)]
+ enum FreeTypeFaceTableProviderData {
+     Web(FontData),
+-    Local(Arc<Mmap>, u32),
++    Local(Arc<crate::platform::freetype::freetype_face::LocalFontBytes>, u32),
+ }
+ 
+ impl FreeTypeFaceTableProviderData {
+diff --git a/components/fonts/platform/freetype/freetype_face.rs b/components/fonts/platform/freetype/freetype_face.rs
+index 34ab8d42d10a004873a0d313298c7a1ecf513480..a70711a541158366658c01fa730f53f0ce656606 100644
+--- a/components/fonts/platform/freetype/freetype_face.rs
++++ b/components/fonts/platform/freetype/freetype_face.rs
+@@ -15,8 +15,16 @@ use freetype_sys::{
+     FT_LOAD_TARGET_MONO, FT_LOAD_TARGET_NORMAL, FT_Long, FT_MM_Var, FT_New_Memory_Face, FT_Pos,
+     FT_Select_Size, FT_Set_Char_Size, FT_Set_Var_Design_Coordinates, FTErrorMethods,
+ };
++#[cfg(not(target_os = "plan9"))]
+ use memmap2::Mmap;
+ use servo_arc::Arc;
++
++/// The bytes of a local (system) font: memory-mapped, or on 9space (Plan 9) read into
++/// memory (no file mappings there: memmap2 has only its stub, which always fails)
++#[cfg(not(target_os = "plan9"))]
++pub(crate) type LocalFontBytes = Mmap;
++#[cfg(target_os = "plan9")]
++pub(crate) type LocalFontBytes = Vec<u8>;
+ use webrender_api::{FontHinting, FontVariation};
+ 
+ use crate::platform::freetype::library_handle::FreeTypeLibraryHandle;
+@@ -61,8 +69,8 @@ pub(crate) struct FreeTypeFace {
+ 
+ pub(crate) enum FontBackingStore {
+     Web(FontData),
+-    /// Memory-mapped file of a system font.
+-    Local(Arc<Mmap>),
++    /// Memory-mapped file of a system font (read into memory on Plan 9).
++    Local(Arc<LocalFontBytes>),
+ }
+ 
+ impl AsRef<[u8]> for FontBackingStore {
+diff --git a/components/shared/fonts/font_identifier.rs b/components/shared/fonts/font_identifier.rs
+index 438def57dd20f5d59dcf45975e4c907a692072de..c8087e454392d467ed59c0bbd6762541b3089f6d 100644
+--- a/components/shared/fonts/font_identifier.rs
++++ b/components/shared/fonts/font_identifier.rs
+@@ -26,10 +26,12 @@ impl FontIdentifier {
+ 
+ #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "plan9"))]
+ mod platform {
++    #[cfg(not(target_os = "plan9"))]
+     use std::fs::File;
+     use std::path::{Path, PathBuf};
+ 
+     use malloc_size_of_derive::MallocSizeOf;
++    #[cfg(not(target_os = "plan9"))]
+     use memmap2::Mmap;
+     use serde::{Deserialize, Serialize};
+     use style::Atom;
+@@ -66,6 +68,7 @@ mod platform {
+             }
+         }
+ 
++        #[cfg(not(target_os = "plan9"))]
+         #[expect(unsafe_code)]
+         pub fn font_data_and_index(&self) -> Option<FontDataAndIndex> {
+             let file = File::open(Path::new(&*self.path)).ok()?;
+@@ -77,6 +80,17 @@ mod platform {
+             })
+         }
+ 
++        /// 9space (Plan 9): no file mappings (memmap2 has only its stub there, which
++        /// always fails: the fonts were silently missing); the file read into memory
++        #[cfg(target_os = "plan9")]
++        pub fn font_data_and_index(&self) -> Option<FontDataAndIndex> {
++            let bytes = std::fs::read(Path::new(&*self.path)).ok()?;
++            Some(FontDataAndIndex {
++                data: FontData::from_bytes(&bytes),
++                index: self.face_index as u32,
++            })
++        }
++
+         /// Fontconfig and FreeType use a packed format to represent face and
+         /// named instance indexes in a single integer. The first 16 bits make
+         /// up the named instance index and the second 16 bits make up the

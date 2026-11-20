@@ -1,0 +1,25 @@
+[package]
+name = "webfs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "webfs(4) in Rust (hyper/reqwest, rustls, HTTP/2, gzip/brotli); from the Servo study (S2)"
+
+[[bin]]
+name = "webfs-rs"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls-native-roots", "gzip", "brotli", "stream", "cookies"] }
+futures-util = "0.3"
+bytes = "1"
+url = "2"
+# pipe, /srv, mount: the tree's sys/src/rust/plan9/p9win (MIT), by cargo-browser.toml's [patch]
+p9win = "0.1"
+
+[profile.release]
+debug = 1
+
+[workspace]

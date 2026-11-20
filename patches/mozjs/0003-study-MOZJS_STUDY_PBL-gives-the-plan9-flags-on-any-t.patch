@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 18:44:19 +0100
+Subject: [PATCH 3/5] study: MOZJS_STUDY_PBL gives the plan9 flags on any
+ target (comparison builds)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mozjs-sys/makefile.cargo | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/mozjs-sys/makefile.cargo b/mozjs-sys/makefile.cargo
+index 1247ef6cb25baf9cdecf5ccef8d1cb97222a86c3..4d16a1e4e2605074ed79afd379ce1fe7b38737f2 100644
+--- a/mozjs-sys/makefile.cargo
++++ b/mozjs-sys/makefile.cargo
+@@ -15,6 +15,11 @@ ifeq (,$(CARGO_FEATURE_JIT))
+     CONFIGURE_FLAGS += --disable-jit
+ endif
+ 
++# 9space study: the plan9 flags on any target (a Linux build to compare with)
++ifneq (,$(MOZJS_STUDY_PBL))
++    CONFIGURE_FLAGS += --enable-portable-baseline-interp --disable-hardening
++endif
++
+ ifneq (,$(CARGO_FEATURE_JITSPEW))
+     CONFIGURE_FLAGS += --enable-jitspew
+ endif

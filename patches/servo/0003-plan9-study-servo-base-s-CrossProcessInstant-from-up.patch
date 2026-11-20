@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 21:17:45 +0100
+Subject: [PATCH 03/17] plan9 study: servo-base's CrossProcessInstant from
+ uptime, fonts on the FreeType/fontconfig path
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/fonts/Cargo.toml                     |  4 ++--
+ components/fonts/platform/mod.rs                |  4 ++--
+ components/shared/base/Cargo.toml               |  2 +-
+ components/shared/base/cross_process_instant.rs | 11 +++++++++++
+ components/shared/fonts/font_identifier.rs      |  2 +-
+ 5 files changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/components/fonts/Cargo.toml b/components/fonts/Cargo.toml
+index cea525192eb0eb9066ebe9fc75a11bd865466b22..98c631e4f9458d1f23c9eaeab63c6d19bbc953f4 100644
+--- a/components/fonts/Cargo.toml
++++ b/components/fonts/Cargo.toml
+@@ -76,12 +76,12 @@ objc2-core-foundation = { workspace = true }
+ objc2-core-graphics = { workspace = true }
+ objc2-core-text = { workspace = true }
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))'.dependencies]
++[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "plan9"))'.dependencies]
+ freetype-sys = { workspace = true }
+ harfbuzz-sys = { workspace = true, features = ["freetype"] }
+ servo-allocator = { workspace = true }
+ 
+-[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
++[target.'cfg(all(any(target_os = "linux", target_os = "freebsd", target_os = "plan9"), not(target_env = "ohos")))'.dependencies]
+ fontconfig_sys = { workspace = true }
+ 
+ [target.'cfg(target_os = "android")'.dependencies]
+diff --git a/components/fonts/platform/mod.rs b/components/fonts/platform/mod.rs
+index b35e0f0590642e999f1a3558921fe681a8f20294..c704f8460276f82c6526b6f168960fa45a28c23a 100644
+--- a/components/fonts/platform/mod.rs
++++ b/components/fonts/platform/mod.rs
+@@ -21,14 +21,14 @@ use unicode_script::Script;
+     not(target_env = "ohos")
+ ))]
+ use crate::FallbackFontSelectionOptions;
+-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
++#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "plan9"))]
+ pub use crate::platform::freetype::{font, font_list};
+ #[cfg(target_os = "macos")]
+ pub use crate::platform::macos::{core_text_font_cache, font, font_list};
+ #[cfg(target_os = "windows")]
+ pub use crate::platform::windows::{font, font_list};
+ 
+-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
++#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "plan9"))]
+ pub mod freetype;
+ 
+ #[cfg(target_os = "macos")]
+diff --git a/components/shared/base/Cargo.toml b/components/shared/base/Cargo.toml
+index 6db62daa6beea173f1231b187c6b6ee76713a9fe..44f3293a0b39d05b5194f7cda9b9f3144d053a28 100644
+--- a/components/shared/base/Cargo.toml
++++ b/components/shared/base/Cargo.toml
+@@ -40,7 +40,7 @@ webrender_api = { workspace = true }
+ [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+ mach2 = { workspace = true }
+ 
+-[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))'.dependencies]
++[target.'cfg(any(target_os = "plan9", all(unix, not(any(target_os = "macos", target_os = "ios")))))'.dependencies]
+ libc = { workspace = true }
+ 
+ [target.'cfg(target_os = "windows")'.dependencies]
+diff --git a/components/shared/base/cross_process_instant.rs b/components/shared/base/cross_process_instant.rs
+index a8a2fd2cec57dab81c0b8abda631bbd643b92982..43727203e7e5852a5d49b2eff637af5d409ea566 100644
+--- a/components/shared/base/cross_process_instant.rs
++++ b/components/shared/base/cross_process_instant.rs
+@@ -87,6 +87,17 @@ mod platform {
+     }
+ }
+ 
++// 9space (Plan 9): uptime(2) of the libc crate, nanoseconds since boot: monotonic and
++// the same in every process (std's Instant uses it too)
++#[cfg(target_os = "plan9")]
++mod platform {
++    #[expect(unsafe_code)]
++    pub(super) fn now() -> u64 {
++        // SAFETY: a system call without arguments
++        unsafe { libc::uptime() as u64 }
++    }
++}
++
+ #[cfg(any(target_os = "macos", target_os = "ios"))]
+ mod platform {
+     use std::sync::LazyLock;
+diff --git a/components/shared/fonts/font_identifier.rs b/components/shared/fonts/font_identifier.rs
+index 87f92656aaa37605d06bfdcb690a0843c5aa0f13..438def57dd20f5d59dcf45975e4c907a692072de 100644
+--- a/components/shared/fonts/font_identifier.rs
++++ b/components/shared/fonts/font_identifier.rs
+@@ -24,7 +24,7 @@ impl FontIdentifier {
+     }
+ }
+ 
+-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
++#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "plan9"))]
+ mod platform {
+     use std::fs::File;
+     use std::path::{Path, PathBuf};

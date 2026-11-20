@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 17 Nov 2026 13:26:08 +0100
+Subject: [PATCH 5/5] plan9 study: mozalloc_abort prints the return addresses
+ (libgcc unwinder) on plan9
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../mozjs/memory/mozalloc/mozalloc_abort.cpp  | 23 +++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/mozjs-sys/mozjs/memory/mozalloc/mozalloc_abort.cpp b/mozjs-sys/mozjs/memory/mozalloc/mozalloc_abort.cpp
+index d8b994fdccf7a174b0c67156f78d95e321a8fe4e..1e005bf229a0f7756cb3d9580cba483d56d68c35 100644
+--- a/mozjs-sys/mozjs/memory/mozalloc/mozalloc_abort.cpp
++++ b/mozjs-sys/mozjs/memory/mozalloc/mozalloc_abort.cpp
+@@ -22,6 +22,22 @@
+ #include "mozilla/Assertions.h"
+ #include "mozilla/Sprintf.h"
+ 
++#if defined(__plan9__)
++// 9space study: who called abort()? The return addresses through libgcc's unwinder (no
++// dladdr on Plan 9): "abort-trace N 0x...", resolved on the host with addr2line against the
++// unstripped binary.
++#  include <stdint.h>
++#  include <unwind.h>
++static _Unwind_Reason_Code StudyTraceFrame(struct _Unwind_Context* ctx, void* arg) {
++  int* n = static_cast<int*>(arg);
++  uintptr_t ip = _Unwind_GetIP(ctx);
++  if (ip) {
++    fprintf(stderr, "abort-trace %d %p\n", *n, reinterpret_cast<void*>(ip));
++  }
++  return ++*n < 48 ? _URC_NO_REASON : _URC_END_OF_STACK;
++}
++#endif
++
+ void mozalloc_abort(const char* const msg) {
+ #ifdef ANDROID
+   __android_log_print(ANDROID_LOG_ERROR, "Gecko", "mozalloc_abort: %s", msg);
+@@ -33,6 +49,13 @@ void mozalloc_abort(const char* const msg) {
+   fputs("\n", stderr);
+ #endif
+ 
++#if defined(__plan9__)
++  {
++    int n = 0;
++    _Unwind_Backtrace(StudyTraceFrame, &n);
++  }
++#endif
++
+ #ifdef MOZ_WIDGET_ANDROID
+   abortThroughJava(msg);
+ #endif

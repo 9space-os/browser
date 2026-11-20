@@ -1,0 +1,71 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# build.sh: servoshell, servoshot and webfs-rs for 9space (amd64), offline (fetch.sh
+# fetched and vendored everything), statically linked against the tree's libraries
+# (APE, Mesa's libvulkan.a, FreeType, fontconfig, zlib).  cargo's output in
+# CACHE/browser/target; the stripped programs in out/amd64.
+# Needs: the tree built for amd64 (TREE), the gcc cross compiler (GCC_DIR/build), the
+# Rust toolchain's stage1 rustc (RUST_DIR) and its cargo-plan9.toml.
+# usage: ./build.sh [PACKAGE...]   (default: servoshot servoshell webfs-rs)
+#   JOBS (default 8): cargo's -j; the build runs under nice -n 19
+set -e
+TOP=$(cd -P "$(dirname "$0")" && pwd -P)
+. "$TOP/scripts/9space-paths.sh"	# TREE, GCC_DIR, RUST_DIR, CACHE, ... (paths.env)
+. "$TOP/scripts/cargo-env.sh"	# CARGO_CONFIG, RUSTUP_TOOLCHAIN
+cd "$TOP"
+[ -f cargo-vendored.toml ] && [ -d "$CACHE/browser/vendor" ] || { echo "build: ./fetch.sh first" >&2; exit 1; }
+pkgs=${*:-servoshot servoshell webfs-rs}
+
+export objtype=amd64 T=x86_64-unknown-plan9 X=x86_64-pc-plan9
+export PLAN9=$TREE
+export PATH=$GCC_DIR/build/$objtype/cross/bin:$PATH
+export RUSTC=$RUST_DIR/rust/build/host/stage1/bin/rustc
+export CARGO_TARGET_DIR=$CACHE/browser/target
+export CARGO_TARGET_X86_64_UNKNOWN_PLAN9_LINKER=$X-gcc
+export CC_x86_64_unknown_plan9=$X-gcc CXX_x86_64_unknown_plan9=$X-g++ AR_x86_64_unknown_plan9=$X-ar
+# SpiderMonkey from these sources (mozjs/), never a prebuilt archive
+export MOZJS_FROM_SOURCE=1
+# APE's gaps for SpiderMonkey (compat/include, README.md): only -I in CPPFLAGS (mozjs_sys
+# hands them to configure, whose preprocessing of the self-hosted JS must not see a
+# forced C header); the forced header in CFLAGS/CXXFLAGS (cc-rs)
+export CPPFLAGS_x86_64_unknown_plan9="-I$TOP/compat/include"
+ci="-I$TOP/compat/include -include $TOP/compat/include/plan9compat.h"
+export CFLAGS_x86_64_unknown_plan9="$ci" CXXFLAGS_x86_64_unknown_plan9="$ci"
+# SpiderMonkey's configure takes CC for the host compiler too without these
+export HOST_CC=gcc HOST_CXX=g++
+# bindgen (libclang): the cross g++'s include list (libstdc++, APE), clang's resource
+# headers in place of gcc's, gcc's predefined __plan9__/unix
+bg=-nostdinc
+while read -r d; do
+	d=$(readlink -f "$d")
+	case $d in */lib/gcc/*/include) d=$(clang -print-resource-dir)/include ;; esac
+	bg="$bg -isystem $d"
+done < <(echo | $X-g++ -x c++ -E -v - 2>&1 | sed -n '/#include <...> search starts here/,/End of search list/{/^ /p}')
+export BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_plan9="$bg -D__plan9__=1 -D__unix__=1 -D__unix=1 -Dunix=1 -D_POSIX_SOURCE"
+# pkg-config for plan9: the tree's FreeType, fontconfig, zlib (pkgconfig/*.pc.in), never
+# the host's
+pc=$CACHE/browser/pkgconfig
+mkdir -p "$pc"
+for f in pkgconfig/*.pc.in; do
+	sed "s#@TREE@#$TREE#g" "$f" > "$pc/$(basename "$f" .in)"
+done
+export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR_x86_64_unknown_plan9=$pc PKG_CONFIG_PATH_x86_64_unknown_plan9=
+
+vendored=(--config "$TOP/cargo-vendored.toml")
+build=(build --release --frozen --target $T -j "${JOBS:-8}")
+mkdir -p out/$objtype logs
+for p in $pkgs; do
+	case $p in
+	servoshot)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path servo/Cargo.toml -p servoshot) ;;
+	# the study's servoshell features, and the JIT (without it JS is ~20x slower)
+	servoshell)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path servo/Cargo.toml -p servoshell --no-default-features
+			--features baked-in-resources,webgl,max_log_level,js_jit) ;;
+	webfs-rs)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path webfs-rs/Cargo.toml) ;;
+	*)	echo "build: unknown package $p" >&2; exit 2 ;;
+	esac
+	echo "build: $p (logs/build-$p.log)"
+	nice -n 19 cargo "${cfg[@]}" "${vendored[@]}" "${build[@]}" "${args[@]}" > logs/build-$p.log 2>&1 ||
+		{ tail -30 logs/build-$p.log; echo "build: $p failed" >&2; exit 1; }
+	$X-strip -o out/$objtype/$p "$CARGO_TARGET_DIR/$T/release/$p"
+	ls -l out/$objtype/$p
+done

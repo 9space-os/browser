@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 21:04:59 +0100
+Subject: [PATCH 02/17] plan9 study: no sandbox (gaol) on plan9
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/constellation/Cargo.toml    |  3 ++-
+ components/constellation/sandboxing.rs | 10 +++++-----
+ components/servo/Cargo.toml            |  3 ++-
+ components/servo/servo.rs              | 14 +++++++-------
+ 4 files changed, 16 insertions(+), 14 deletions(-)
+
+diff --git a/components/constellation/Cargo.toml b/components/constellation/Cargo.toml
+index 2bc1028a496aed8b05fa8159a6553298c93db521..a135edb4cce81df48bee39b4d180efb00f8b37b5 100644
+--- a/components/constellation/Cargo.toml
++++ b/components/constellation/Cargo.toml
+@@ -68,5 +68,6 @@ webgpu = { workspace = true, optional = true }
+ webgpu_traits = { workspace = true, optional = true }
+ webxr-api = { workspace = true }
+ 
+-[target.'cfg(any(target_os="macos", all(not(target_os = "windows"), not(target_os = "ios"), not(target_os="android"), not(target_env="ohos"), not(target_arch="arm"), not(target_arch="aarch64"), not(target_arch="riscv32"), not(target_arch="riscv64"))))'.dependencies]
++# 9space: not on Plan 9 either (gaol has no Plan 9 platform)
++[target.'cfg(any(target_os="macos", all(not(target_os = "windows"), not(target_os = "ios"), not(target_os="android"), not(target_env="ohos"), not(target_os = "plan9"), not(target_arch="arm"), not(target_arch="aarch64"), not(target_arch="riscv32"), not(target_arch="riscv64"))))'.dependencies]
+ gaol = { workspace = true }
+diff --git a/components/constellation/sandboxing.rs b/components/constellation/sandboxing.rs
+index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb8ccb242b 100644
+--- a/components/constellation/sandboxing.rs
++++ b/components/constellation/sandboxing.rs
+@@ -11,7 +11,7 @@ use std::{env, process};
+         not(target_os = "windows"),
+         not(target_os = "ios"),
+         not(target_os = "android"),
+-        not(target_env = "ohos"),
++        not(target_env = "ohos"), not(target_os = "plan9"),
+         not(target_arch = "arm"),
+         not(target_arch = "aarch64"),
+         not(target_arch = "riscv32"),
+@@ -97,7 +97,7 @@ pub fn content_process_sandbox_profile() -> Profile {
+     not(target_os = "windows"),
+     not(target_os = "ios"),
+     not(target_os = "android"),
+-    not(target_env = "ohos"),
++    not(target_env = "ohos"), not(target_os = "plan9"),
+     not(target_arch = "arm"),
+     not(target_arch = "aarch64"),
+     not(target_arch = "riscv32"),
+@@ -130,7 +130,7 @@ pub fn content_process_sandbox_profile() -> Profile {
+     target_os = "windows",
+     target_os = "ios",
+     target_os = "android",
+-    target_env = "ohos",
++    target_env = "ohos", target_os = "plan9" /* 9space: no sandbox */,
+     target_arch = "arm",
+     target_arch = "riscv32",
+     target_arch = "riscv64",
+@@ -146,7 +146,7 @@ pub fn content_process_sandbox_profile() {
+ #[cfg(any(
+     target_os = "windows",
+     target_os = "android",
+-    target_env = "ohos",
++    target_env = "ohos", target_os = "plan9" /* 9space: no sandbox */,
+     target_arch = "arm",
+     target_arch = "aarch64",
+     target_arch = "riscv32",
+@@ -181,7 +181,7 @@ pub fn spawn_multiprocess(
+     not(target_os = "windows"),
+     not(target_os = "ios"),
+     not(target_os = "android"),
+-    not(target_env = "ohos"),
++    not(target_env = "ohos"), not(target_os = "plan9"),
+     not(target_arch = "arm"),
+     not(target_arch = "aarch64"),
+     not(target_arch = "riscv32"),
+diff --git a/components/servo/Cargo.toml b/components/servo/Cargo.toml
+index 5492a0e6f96d731a7ba3345b34da82221e3d5631..6c61324d2285de49594f84cc06c0ce358a3f7726 100644
+--- a/components/servo/Cargo.toml
++++ b/components/servo/Cargo.toml
+@@ -199,7 +199,8 @@ gstreamer = { workspace = true, optional = true }
+ servo-media-gstreamer = { workspace = true, optional = true }
+ webxr = { workspace = true, optional = true, features = ["glwindow", "headless"] }
+ 
+-[target.'cfg(all(not(target_os = "windows"), not(target_os = "ios"), not(target_os = "android"), not(target_env = "ohos"), not(target_arch = "arm"), not(target_arch = "aarch64"), not(target_arch="riscv32"), not(target_arch="riscv64")))'.dependencies]
++# 9space: not on Plan 9 either (gaol has no Plan 9 platform)
++[target.'cfg(all(not(target_os = "windows"), not(target_os = "ios"), not(target_os = "android"), not(target_env = "ohos"), not(target_os = "plan9"), not(target_arch = "arm"), not(target_arch = "aarch64"), not(target_arch="riscv32"), not(target_arch="riscv64")))'.dependencies]
+ gaol = { workspace = true }
+ 
+ [target.'cfg(target_os = "windows")'.dependencies]
+diff --git a/components/servo/servo.rs b/components/servo/servo.rs
+index 76229ea376eeb3eafa957e772ed1fa7f43e4db7b..752eab77b39cdfd6cc9c329268f52de16997aa78 100644
+--- a/components/servo/servo.rs
++++ b/components/servo/servo.rs
+@@ -22,7 +22,7 @@ use fonts::SystemFontService;
+     not(target_arch = "aarch64"),
+     not(target_arch = "riscv32"),
+     not(target_arch = "riscv64"),
+-    not(target_env = "ohos"),
++    not(target_env = "ohos"), not(target_os = "plan9"),
+ ))]
+ use gaol::sandbox::{ChildSandbox, ChildSandboxMethods};
+ #[cfg(feature = "multiprocess")]
+@@ -75,7 +75,7 @@ use servo_constellation::UnprivilegedContent;
+     not(target_arch = "aarch64"),
+     not(target_arch = "riscv32"),
+     not(target_arch = "riscv64"),
+-    not(target_env = "ohos"),
++    not(target_env = "ohos"), not(target_os = "plan9"),
+ ))]
+ use servo_constellation::content_process_sandbox_profile;
+ use servo_constellation::{
+@@ -117,7 +117,7 @@ use crate::webview_delegate::{
+ 
+ #[cfg(all(
+     feature = "media-gstreamer",
+-    not(any(target_os = "android", target_env = "ohos"))
++    not(any(target_os = "android", target_env = "ohos", target_os = "plan9" /* 9space: no sandbox */))
+ ))]
+ mod media_platform {
+     use servo_media_gstreamer::GStreamerBackend;
+@@ -157,7 +157,7 @@ mod media_platform {
+     }
+ }
+ 
+-#[cfg(target_env = "ohos")]
++#[cfg(target_env = "ohos", target_os = "plan9" /* 9space: no sandbox */)]
+ mod media_platform {
+     use servo_media_ohos::OhosBackend;
+ 
+@@ -168,7 +168,7 @@ mod media_platform {
+ }
+ 
+ #[cfg(all(
+-    not(target_env = "ohos"),
++    not(target_env = "ohos"), not(target_os = "plan9"),
+     not(all(feature = "media-gstreamer", not(target_os = "android")))
+ ))]
+ mod media_platform {
+@@ -1512,7 +1512,7 @@ pub fn run_content_process(token: String) {
+     not(target_arch = "aarch64"),
+     not(target_arch = "riscv32"),
+     not(target_arch = "riscv64"),
+-    not(target_env = "ohos"),
++    not(target_env = "ohos"), not(target_os = "plan9"),
+ ))]
+ fn create_sandbox() {
+     ChildSandbox::new(content_process_sandbox_profile())
+@@ -1528,7 +1528,7 @@ fn create_sandbox() {
+     target_arch = "aarch64",
+     target_arch = "riscv32",
+     target_arch = "riscv64",
+-    target_env = "ohos",
++    target_env = "ohos", target_os = "plan9" /* 9space: no sandbox */,
+ ))]
+ fn create_sandbox() {
+     panic!("Sandboxing is not supported on Windows, iOS, ARM, RISC-V targets and android.");

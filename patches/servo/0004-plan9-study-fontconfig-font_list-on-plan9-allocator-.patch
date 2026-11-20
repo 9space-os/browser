@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 21:29:47 +0100
+Subject: [PATCH 04/17] plan9 study: fontconfig font_list on plan9; allocator's
+ libc_compat = the C heap (std's malloc(size_t))
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/allocator/lib.rs               | 14 ++++++++++++++
+ components/fonts/platform/freetype/mod.rs |  3 ++-
+ 2 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/components/allocator/lib.rs b/components/allocator/lib.rs
+index e7c4dddd67bb1c16be66aaee0ee06ce98ae15442..fddd1fb3d06877653a0991fd6b75b85d8f71f52a 100644
+--- a/components/allocator/lib.rs
++++ b/components/allocator/lib.rs
+@@ -188,10 +188,24 @@ mod platform {
+         }
+     }
+ 
++    #[cfg(not(target_os = "plan9"))]
+     pub mod libc_compat {
+         pub use libc::{free, malloc, realloc};
+     }
+ 
++    // 9space (Plan 9): the C heap's functions (size_t), which Rust's std provides for C
++    // and C++ code (one heap; APE's malloc is not linked), not the libc crate's native
++    // malloc(ulong), whose size is 32 bits
++    #[cfg(target_os = "plan9")]
++    pub mod libc_compat {
++        use std::os::raw::c_void;
++        unsafe extern "C" {
++            pub fn malloc(size: usize) -> *mut c_void;
++            pub fn free(p: *mut c_void);
++            pub fn realloc(p: *mut c_void, size: usize) -> *mut c_void;
++        }
++    }
++
+     pub fn heap_reports() -> Vec<crate::HeapReport> {
+         Vec::new()
+     }
+diff --git a/components/fonts/platform/freetype/mod.rs b/components/fonts/platform/freetype/mod.rs
+index c1f3c4e18b4af0e3075cba13c596605fdb39b978..61d45b8c8b014adbdfcf43ee7a621ecf64d15039 100644
+--- a/components/fonts/platform/freetype/mod.rs
++++ b/components/fonts/platform/freetype/mod.rs
+@@ -7,7 +7,8 @@ mod freetype_face;
+ 
+ #[cfg(any(
+     all(target_os = "linux", not(target_env = "ohos"), not(ohos_mock)),
+-    target_os = "freebsd"
++    target_os = "freebsd",
++    target_os = "plan9"
+ ))]
+ pub mod font_list;
+ 

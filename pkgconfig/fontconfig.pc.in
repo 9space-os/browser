@@ -1,0 +1,11 @@
+# browser (build.sh writes the .pc with the tree's path): the tree's fontconfig (APE, static) for fontconfig-sys' pkg-config probe
+prefix=@TREE@
+libdir=${prefix}/amd64/lib.gcc/ape
+includedir=${prefix}/sys/include/ape
+
+Name: Fontconfig
+Description: the 9space tree's fontconfig 2.18 (sys/src/fontconfig)
+Version: 2.18.0
+Requires: freetype2
+Libs: -L${libdir} -lfontconfig -lexpat
+Cflags: -I${includedir}

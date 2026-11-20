@@ -1,0 +1,340 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 16 Nov 2026 18:09:03 +0100
+Subject: [PATCH 1/5] plan9: SpiderMonkey for 9space (study): OS Plan9, PBL
+ without JIT, GC heap from malloc
+
+- moz.configure/mozbuild: OS and kernel Plan9 (__plan9__)
+- makefile.cargo: -plan9 targets get --enable-portable-baseline-interp --disable-jit
+- gc/Memory.cpp: JS_GC_NO_MMAP (wasi or plan9): APE's mmap is malloc, munmap frees
+  whole mappings; 47 address bits instead of probing; no scattershot allocator
+- util/NativeStack.cpp: stack base = the caller's frame (APE has no pthread_getattr_np)
+- vm/JSONPrinter: size_t overload as on Darwin/OpenBSD (APE: uint64_t is unsigned long long)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mozjs-sys/makefile.cargo                      | 10 ++++
+ .../mozjs/build/moz.configure/init.configure  |  2 +
+ mozjs-sys/mozjs/js/src/gc/Memory.cpp          | 55 ++++++++++++-------
+ mozjs-sys/mozjs/js/src/util/NativeStack.cpp   | 11 ++++
+ mozjs-sys/mozjs/js/src/vm/JSONPrinter.cpp     |  2 +-
+ mozjs-sys/mozjs/js/src/vm/JSONPrinter.h       |  2 +-
+ .../mozbuild/mozbuild/configure/constants.py  |  3 +
+ 7 files changed, 62 insertions(+), 23 deletions(-)
+
+diff --git a/mozjs-sys/makefile.cargo b/mozjs-sys/makefile.cargo
+index 3308859cc1d6b3cf9dadb8785ebfee1bdcaa51a9..184fb55a5990dbee7b4fed16addeecbc72c78cef 100644
+--- a/mozjs-sys/makefile.cargo
++++ b/mozjs-sys/makefile.cargo
+@@ -120,6 +120,16 @@ ifneq ($(HOST),$(TARGET))
+         endif
+     endif
+ 
++    # 9space (Plan 9): no executable memory (APE's mmap refuses PROT_EXEC), so the
++    # portable baseline interpreter instead of the JIT; CC/CXX/AR come from cc-rs'
++    # CC_<target> & co. (x86_64-pc-plan9-gcc of 9space's gcc).
++    ifneq (,$(findstring -plan9,$(TARGET)))
++        CONFIGURE_FLAGS += \
++            --enable-portable-baseline-interp \
++            --disable-jit \
++            $(NULL)
++    endif
++
+ 	ifeq (android,$(findstring android,$(TARGET)))
+ 		# Force use of lld on android. Mozilla build system tries to use
+ 		# gold or bfd linker on Android to support their 'elfhack'functionality in
+diff --git a/mozjs-sys/mozjs/build/moz.configure/init.configure b/mozjs-sys/mozjs/build/moz.configure/init.configure
+index 63049b66c881051d35d3b7cedb48a510efd38246..e682150a34ccc56b847611d9b4dd498fa6e42585 100644
+--- a/mozjs-sys/mozjs/build/moz.configure/init.configure
++++ b/mozjs-sys/mozjs/build/moz.configure/init.configure
+@@ -527,6 +527,8 @@ def split_triplet(triplet, allow_wasi=False):
+         canonical_os = canonical_kernel = "OpenBSD"
+     elif os.startswith("solaris"):
+         canonical_os = canonical_kernel = "SunOS"
++    elif os.startswith("plan9"):
++        canonical_os = canonical_kernel = "Plan9"
+     elif os.startswith("wasi") and allow_wasi:
+         canonical_os = canonical_kernel = "WASI"
+     else:
+diff --git a/mozjs-sys/mozjs/js/src/gc/Memory.cpp b/mozjs-sys/mozjs/js/src/gc/Memory.cpp
+index 76dad232609c13124d4832acbad5a575313f4587..bab6253ba0ab03be57621db199defa44f6889600 100644
+--- a/mozjs-sys/mozjs/js/src/gc/Memory.cpp
++++ b/mozjs-sys/mozjs/js/src/gc/Memory.cpp
+@@ -19,6 +19,13 @@
+ 
+ #include "util/Memory.h"
+ 
++// 9space (Plan 9): APE's mmap is page-aligned malloc and munmap frees a whole
++// mapping (no partial unmaps, no PROT_NONE), so the GC heap takes WASI's path:
++// posix_memalign and free, no decommit.
++#if defined(__wasi__) || defined(__plan9__)
++#  define JS_GC_NO_MMAP 1
++#endif
++
+ #ifdef XP_WIN
+ 
+ #  include "util/WindowsWrapper.h"
+@@ -35,12 +42,12 @@
+ #    include <sys/syscall.h>
+ #  endif
+ 
+-#  if !defined(__wasi__)
++#  if !defined(JS_GC_NO_MMAP)
+ #    include <sys/mman.h>
+ #    include <sys/resource.h>
+ #    include <sys/stat.h>
+ #    include <sys/types.h>
+-#  endif  // !defined(__wasi__)
++#  endif  // !defined(JS_GC_NO_MMAP)
+ 
+ #endif  // !XP_WIN
+ 
+@@ -153,7 +160,7 @@ size_t SystemAddressBits() { return numAddressBits; }
+ size_t VirtualMemoryLimit() { return virtualMemoryLimit; }
+ 
+ bool UsingScattershotAllocator() {
+-#ifdef JS_64BIT
++#if defined(JS_64BIT) && !defined(JS_GC_NO_MMAP)
+   return numAddressBits >= MinAddressBitsForRandomAlloc;
+ #else
+   return false;
+@@ -174,7 +181,7 @@ enum class PageAccess : DWORD {
+   ReadExecute = PAGE_EXECUTE_READ,
+   ReadWriteExecute = PAGE_EXECUTE_READWRITE,
+ };
+-#elif defined(__wasi__)
++#elif defined(JS_GC_NO_MMAP)
+ enum class PageAccess : int {
+   None = 0,
+   Read = 0,
+@@ -198,13 +205,13 @@ template <bool AlwaysGetNew = true>
+ static bool TryToAlignChunk(void** aRegion, void** aRetainedRegion,
+                             size_t length, size_t alignment);
+ 
+-#ifndef __wasi__
++#ifndef JS_GC_NO_MMAP
+ static void* MapAlignedPagesSlow(size_t length, size_t alignment);
+ #endif  // wasi
+ static void* MapAlignedPagesLastDitch(size_t length, size_t alignment,
+                                       StallAndRetry stallAndRetry);
+ 
+-#ifdef JS_64BIT
++#if defined(JS_64BIT) && !defined(JS_GC_NO_MMAP)
+ static void* MapAlignedPagesRandom(size_t length, size_t alignment);
+ #endif
+ 
+@@ -242,7 +249,7 @@ static inline void* MapInternal(void* desired, size_t length) {
+   } else {
+     region = VirtualAlloc(desired, length, flags, DWORD(PageAccess::ReadWrite));
+   }
+-#elif defined(__wasi__)
++#elif defined(JS_GC_NO_MMAP)
+   if (int err = posix_memalign(&region, gc::SystemPageSize(), length)) {
+     MOZ_RELEASE_ASSERT(err == ENOMEM);
+     return nullptr;
+@@ -267,7 +274,7 @@ static inline void UnmapInternal(void* region, size_t length) {
+ 
+ #ifdef XP_WIN
+   MOZ_RELEASE_ASSERT(VirtualFree(region, 0, MEM_RELEASE) != 0);
+-#elif defined(__wasi__)
++#elif defined(JS_GC_NO_MMAP)
+   free(region);
+ #else
+   if (munmap(region, length)) {
+@@ -320,7 +327,7 @@ static inline void* MapMemoryAt(void* desired, size_t length) {
+   return region;
+ }
+ 
+-#ifdef JS_64BIT
++#if defined(JS_64BIT) && !defined(JS_GC_NO_MMAP)
+ 
+ /* Returns a random number in the range from |minNum| to |maxNum| inclusive. */
+ static inline uint64_t GetNumberInRange(uint64_t minNum, uint64_t maxNum) {
+@@ -443,6 +450,12 @@ void InitMemorySubsystem() {
+     minValidAddress = size_t(sysinfo.lpMinimumApplicationAddress);
+     maxValidAddress = size_t(sysinfo.lpMaximumApplicationAddress);
+     numAddressBits = mozilla::FloorLog2(maxValidAddress) + 1;
++#  elif defined(JS_GC_NO_MMAP)
++    // 9space: no mapping at an address to probe with (FindAddressLimit); the
++    // heap comes from malloc wherever it is. 9front's amd64 user space: 47 bits.
++    numAddressBits = 47;
++    minValidAddress = allocGranularity;
++    maxValidAddress = (UINT64_C(1) << numAddressBits) - 1 - allocGranularity;
+ #  else
+     // No standard way to determine these, so fall back to FindAddressLimit().
+     numAddressBits = FindAddressLimit();
+@@ -579,7 +592,7 @@ void* MapAlignedPages(size_t length, size_t alignment,
+     alignment = allocGranularity;
+   }
+ 
+-#ifdef __wasi__
++#ifdef JS_GC_NO_MMAP
+   void* region = nullptr;
+   if (int err = posix_memalign(&region, alignment, length)) {
+     MOZ_ASSERT(err == ENOMEM);
+@@ -656,10 +669,10 @@ void* MapAlignedPages(size_t length, size_t alignment,
+ 
+   RecordMemoryAlloc(length);
+   return region;
+-#endif  // !__wasi__
++#endif  // !JS_GC_NO_MMAP
+ }
+ 
+-#ifdef JS_64BIT
++#if defined(JS_64BIT) && !defined(JS_GC_NO_MMAP)
+ 
+ /*
+  * This allocator takes advantage of the large address range on some 64-bit
+@@ -761,7 +774,7 @@ static void* MapAlignedPagesRandom(size_t length, size_t alignment) {
+ 
+ #endif  // defined(JS_64BIT)
+ 
+-#ifndef __wasi__
++#ifndef JS_GC_NO_MMAP
+ static void* MapAlignedPagesSlow(size_t length, size_t alignment) {
+   void* alignedRegion = nullptr;
+   do {
+@@ -968,7 +981,7 @@ void UnmapPages(void* region, size_t length) {
+ 
+   UnmapInternal(region, length);
+ 
+-#ifndef __wasi__
++#ifndef JS_GC_NO_MMAP
+   RecordMemoryFree(length);
+ #endif
+ }
+@@ -996,7 +1009,7 @@ bool MarkPagesUnusedSoft(void* region, size_t length) {
+ #if defined(XP_WIN)
+   return VirtualAlloc(region, length, MEM_RESET,
+                       DWORD(PageAccess::ReadWrite)) == region;
+-#elif defined(__wasi__)
++#elif defined(JS_GC_NO_MMAP)
+   return 0;
+ #else
+   int status;
+@@ -1067,7 +1080,7 @@ size_t GetPageFaultCount() {
+     return 0;
+   }
+   return pmc.PageFaultCount;
+-#elif defined(__wasi__)
++#elif defined(JS_GC_NO_MMAP)
+   return 0;
+ #else
+   struct rusage usage;
+@@ -1081,7 +1094,7 @@ size_t GetPageFaultCount() {
+ 
+ void* AllocateMappedContent(int fd, size_t offset, size_t length,
+                             size_t alignment) {
+-#ifdef __wasi__
++#ifdef JS_GC_NO_MMAP
+   MOZ_CRASH("Not yet supported for WASI");
+ #else
+   if (length == 0 || alignment == 0 || offset % alignment != 0 ||
+@@ -1182,11 +1195,11 @@ void* AllocateMappedContent(int fd, size_t offset, size_t length,
+ #  endif
+ 
+   return map + (offset - alignedOffset);
+-#endif  // __wasi__
++#endif  // JS_GC_NO_MMAP
+ }
+ 
+ void DeallocateMappedContent(void* region, size_t length) {
+-#ifdef __wasi__
++#ifdef JS_GC_NO_MMAP
+   MOZ_CRASH("Not yet supported for WASI");
+ #else
+   if (!region) {
+@@ -1219,7 +1232,7 @@ void DeallocateMappedContent(void* region, size_t length) {
+ 
+   RecordMemoryFree(mappedLength);
+ 
+-#endif  // __wasi__
++#endif  // JS_GC_NO_MMAP
+ }
+ 
+ static inline void ProtectMemory(void* region, size_t length, PageAccess prot) {
+@@ -1229,7 +1242,7 @@ static inline void ProtectMemory(void* region, size_t length, PageAccess prot) {
+   DWORD oldProtect;
+   MOZ_RELEASE_ASSERT(VirtualProtect(region, length, DWORD(prot), &oldProtect) !=
+                      0);
+-#elif defined(__wasi__)
++#elif defined(JS_GC_NO_MMAP)
+   /* nothing */
+ #else
+   MOZ_RELEASE_ASSERT(mprotect(region, length, int(prot)) == 0);
+diff --git a/mozjs-sys/mozjs/js/src/util/NativeStack.cpp b/mozjs-sys/mozjs/js/src/util/NativeStack.cpp
+index ab0f9a1b94e429115d87709367c46f3a702d9eab..a5448c2ca86be3986e892f08f6842545fc2f585e 100644
+--- a/mozjs-sys/mozjs/js/src/util/NativeStack.cpp
++++ b/mozjs-sys/mozjs/js/src/util/NativeStack.cpp
+@@ -125,6 +125,17 @@ void* js::GetNativeStackBaseImpl() {
+   return NativeStackBase;
+ }
+ 
++#elif defined(__plan9__)
++
++// 9space (Plan 9): APE has no pthread_getattr_np/pthread_attr_getstack (a
++// thread's stack is only in APE's struct __pthread). The frame of the caller
++// (the context's creation on its thread) as the base is conservative: JS runs
++// below it, and the limit is base - quota.
++void* js::GetNativeStackBaseImpl() {
++  MOZ_ASSERT(JS_STACK_GROWTH_DIRECTION < 0);
++  return __builtin_frame_address(0);
++}
++
+ #else  // __wasi__
+ 
+ void* js::GetNativeStackBaseImpl() {
+diff --git a/mozjs-sys/mozjs/js/src/vm/JSONPrinter.cpp b/mozjs-sys/mozjs/js/src/vm/JSONPrinter.cpp
+index 717f4b324f8b095d1a500f69f45eed70122bf1e8..eaebbffe8301ae56adf575ea57d66892eee390a7 100644
+--- a/mozjs-sys/mozjs/js/src/vm/JSONPrinter.cpp
++++ b/mozjs-sys/mozjs/js/src/vm/JSONPrinter.cpp
+@@ -197,7 +197,7 @@ void JSONPrinter::property(const char* name, uint64_t value) {
+   out_.printf("%" PRIu64, value);
+ }
+ 
+-#if defined(XP_DARWIN) || defined(__OpenBSD__) || defined(__wasi__)
++#if defined(XP_DARWIN) || defined(__OpenBSD__) || defined(__wasi__) || defined(__plan9__)
+ void JSONPrinter::property(const char* name, size_t value) {
+   propertyName(name);
+   out_.printf("%zu", value);
+diff --git a/mozjs-sys/mozjs/js/src/vm/JSONPrinter.h b/mozjs-sys/mozjs/js/src/vm/JSONPrinter.h
+index 5bb6441023a6c32e1a2f4c89edf92f0bd747dec7..7674e9b42e0e35bac2acdd20cb1cd8c7def144c2 100644
+--- a/mozjs-sys/mozjs/js/src/vm/JSONPrinter.h
++++ b/mozjs-sys/mozjs/js/src/vm/JSONPrinter.h
+@@ -51,7 +51,7 @@ class JSONPrinter {
+   void property(const char* name, uint32_t value);
+   void property(const char* name, int64_t value);
+   void property(const char* name, uint64_t value);
+-#if defined(XP_DARWIN) || defined(__OpenBSD__) || defined(__wasi__)
++#if defined(XP_DARWIN) || defined(__OpenBSD__) || defined(__wasi__) || defined(__plan9__)
+   // On OSX and OpenBSD, size_t is long unsigned, uint32_t is unsigned, and
+   // uint64_t is long long unsigned. Everywhere else, size_t matches either
+   // uint32_t or uint64_t.
+diff --git a/mozjs-sys/mozjs/python/mozbuild/mozbuild/configure/constants.py b/mozjs-sys/mozjs/python/mozbuild/mozbuild/configure/constants.py
+index 4e6000408051b4851d69fe9aa1aa93337c7c3d18..1219867ef35b4a2036d83a00e0fb1716b4749aef 100644
+--- a/mozjs-sys/mozjs/python/mozbuild/mozbuild/configure/constants.py
++++ b/mozjs-sys/mozjs/python/mozbuild/mozbuild/configure/constants.py
+@@ -40,6 +40,7 @@ class OS(EnumString):
+         "NetBSD",
+         "OpenBSD",
+         "OSX",
++        "Plan9",
+         "SunOS",
+         "WINNT",
+         "WASI",
+@@ -55,6 +56,7 @@ class Kernel(EnumString):
+         "Linux",
+         "NetBSD",
+         "OpenBSD",
++        "Plan9",
+         "SunOS",
+         "WINNT",
+         "WASI",
+@@ -144,6 +146,7 @@ kernel_preprocessor_checks = {
+     "Linux": "__linux__",
+     "NetBSD": "__NetBSD__",
+     "OpenBSD": "__OpenBSD__",
++    "Plan9": "__plan9__",
+     "SunOS": "__sun__",
+     "WINNT": "_WIN32 || __CYGWIN__",
+     "WASI": "__wasi__",

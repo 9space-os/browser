@@ -1,0 +1,12 @@
+[package]
+name = "procdump"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The procs of a program on 9space at a moment: state, pc, sp, kernel pc, stack words (browser tests: hangs)"
+
+[profile.release]
+debug = 1
+
+[workspace]

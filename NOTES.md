@@ -307,8 +307,8 @@ the check counts the log line. servoshell: "warning: process exceeds 100 file de
 in the same spread, faster on the Wikipedia main page and GitHub, slower on heise via
 webfs-rs (heise had 231-473 requests per run, up to twice as many). Again no consistent
 difference between webfs-rs and Servo's own network stack. One hang: wp-plan9-5 (direct)
-reached Complete at 1.95 s, but servoshot did not end; the watchdog killed it after 150 s
-(a hang at exit, once in 60: open). The X1 run of the nightly comes with phase 0's X1
+reached Complete at 1.95 s, and then nothing: the watchdog killed it after 150 s (once in
+60; below, "The hang after Complete"). The X1 run of the nightly comes with phase 0's X1
 tests.
 
 ### ipcbench and the decision on ipc-channel's backend
@@ -343,3 +343,116 @@ plan9 backend is native: pipes for the messages, a private srv for naming and co
 (the hybrid's connect, 9P there if it keeps it simpler), shr(3)/segments for shared memory
 later. 9P where it fits Plan 9: the file services (webfs-rs; perhaps /mnt/browser). Backend
 v1 after phase 0.
+
+### The hang after Complete (wp-plan9-5, 2026-11-20): what is known, how to catch it
+
+Not an exit hang (as first written): the run's log has no "servoshot: OUT written" line,
+so servoshot never left its loop. After Complete the loop waits SETTLE_MS (3000) and
+breaks; its own timeout (120 s, "servoshot: timeout at") did not come either, and the loop
+blocks only 50 ms a round in `waker.wait`. So the main thread stayed for >= 145 s inside
+one call: `servo.spin_event_loop()`, `webview.paint()` (WebRender, the GPU) or, after the
+loop, `read_to_image` (pixels back through Zink and venus). Which, and where the other
+procs were, only a dump shows:
+- tests/procdump (Rust, std only): for each proc of a name, the state (proc(3) status),
+  pc and sp (regs: the user state at its system call), the kernel pc (kregs), stack words
+  above sp. realweb.rc's watchdog runs it on servoshot before the kill (64 words a proc,
+  "dump: " lines in the log).
+- build.sh keeps every unstripped program in CACHE/browser/debug/MD5/ (MD5 of the
+  stripped one): the dump is named with the build that ran. ~350 MB per build of
+  servoshot and servoshell: to prune by hand (keep the builds whose logs matter).
+- tests/symbolize.py (host): the dump's pc and the stack words in the text, by addr2line
+  (function names; Servo's release profile has no line tables). Tried on a made-up dump.
+Next guest: realweb with procdump; a hang then shows its threads. Until it recurs it
+stays open (1 in 60; the study saw none in its 30 + 30 runs of this list).
+- Possibly related (the other sessions, 2026-11-20): venus clients attached the whole
+  hostmem BAR and wrote into each other's ring memory; the ui session's fix (a segment
+  per blob) comes first. The hunt runs on that state, not to chase a bug fixed already.
+- procdump is the means for now; when the tree's acid reads ELF symbols and unwinds by
+  frame pointers (libmach, the stability session's work), acid's stk() on the hung procs
+  replaces procdump and symbolize.py.
+
+Also changed for the next build (not yet built): the refusal's eprintln goes (Servo's
+logger prints errors to stderr: env_logger's default level; the line came twice);
+webfskind counts the log line. clipfallback runs servoshot with RUST_LOG=warn: env_logger
+prints only errors otherwise, so the fallback's warning never showed, and checks it.
+
+### Phase 0 without laptops (the user, 2026-11-20)
+
+The ThinkBook is out of testing. The X1 was out for a while and is back (2026-11-20, by
+PXE; the system installed on its SSD stays untouched): phase 0's X1 tests (input, 2 h of
+memory, ipcbench on hardware) are on again, on the coordinator's word. The QEMU versions
+stay as well: input and memory in a guest (venus), once the RX 7600 is the host's again
+(bound to vfio-pci now; tests/guest.sh refuses without a render node) and the ui session's
+venus fix is in. Phase 0 is done after those runs and the hunt for the hang after
+Complete.
+- tests/input.rc: the study's input test with checks (loaded, focus, typed "plan9
+  servo", wheel down and back, the link followed), the page from /tests.
+- tests/memsoak.rc: servoshell 2 h in wsys, a real site of the list every 90 s through
+  its address bar (Ctrl-L, the URL, Enter), a sample a minute (the system's user pages,
+  servoshell's memory, procs, fds); at the end alive or not, first/peak/last.
+- Keys by script: the tree's aux/kbdtype (kbdtype(8), tree c6fa66fc9; in every guest's
+  root): `aux/kbdtype text` types the runes as kbd(3) c messages, -p/-r hex press and let
+  go a key (Kctl f017, Enter 0a); lib.rc's type, ctl, enter, go. One tool for keys: it
+  replaced tests/ui's uipeek -k/-p/-r (used here first, copied into /tests by guest.sh;
+  that copy is gone) and, before that, a generator of message files in guest.sh.
+- memsoak blocks the one guest for 2 h and more: it gets a late slot (unattended).
+  tests/soak.sh OUTDIR runs it with the time it needs and leaves console.log, guest.log,
+  the md5s and summary.txt in OUTDIR/memsoak-DATE-TIME/ (OUTDIR given on the command
+  line: CACHE/browser, on disk and outside git, never /tmp, a tmpfs; the coordinator,
+  2026-11-21).
+- The X1 run (prepared): tests/x1-stage.sh copies the material into the PXE root's
+  /tests/browser/ (CLI_DIR/pxe/ufsroot; marker .browser-tests; -r takes it out again);
+  tests/x1-run.sh -H ADDR runs rc over the X1's 9front-mcp by the tree's
+  scripts/guest/mcp.py (the address from the stability session's PXE setup, outside the
+  repository; the token from PXE_DIR/mcptoken, never shown). The rc scripts take their
+  directory from $0 ($tests). Order: the user confirms the X1 is free; stage (announced
+  with the md5s); input, realweb, ipcbench, memsoak; the logs from out/; stage -r; the
+  announced reboot (`fshalt -r` over MCP), then check that MCP answers again. mcp.py
+  keeps a session id per server since tree 213dc8819 (it had one file, $CLI_DIR/mcp.sid,
+  for all its users).
+
+## 2026-11-21: the build with procdump, the hang caught (QEMU)
+
+Build on tree fad378d1d (incremental): servoshot 4802ac167b6bdbb222346f44666149df,
+servoshell 3db93d704500d6390292ec898025e7ba, webfs-rs d5ce014db6a41717407856e4c9e90d63
+(unchanged), procdump 36c9dcf3081937a77a984b1ada7130f0 (md5sum of out/amd64; the
+unstripped ones in CACHE/browser/debug/MD5/). procdump needed a Cargo.lock (build.sh
+builds `--frozen`): `cargo generate-lockfile --offline` on the toolchain's config, only
+procdump itself and the toolchain's `[[patch.unused]]`, as ipcbench's.
+
+One guest (tests/guest.sh, venus, 4 vCPUs, 4 GB), ~9 min:
+- webfskind 4/4; clipfallback 3/3 (the fallback's warning now a check: RUST_LOG=warn).
+- input: stopped after "ok loaded" at "input.rc:59: token '=': syntax error": an
+  apostrophe ("servoshell's") in a fail message opened an rc quote that ran on into the
+  later lines. Fixed; every tests/*.rc now parses with plan9port's rc (each wrapped in a
+  function body, the here-documents' bodies apart). To run again.
+- realweb (rep5, webfs-rs): 29/30 reached Complete, no panic. Mean first Complete, s
+  (min-max): wp-hauptseite 1.62 (0.68-2.28), wp-plan9 1.73 (0.89-2.24), tagesschau 2.24
+  (1.38-3.90), heise 2.81 (1.53-4.27), github 2.81 (1.31-4.23), mdn 1.61 (0.55-2.63): in
+  the spread of the first runs.
+
+### The hang after Complete: Mesa threads on futexes, the queues idle
+
+mdn-2 reached Complete at 2.11 s, then nothing; the watchdog dumped servoshot (46 procs,
+all Semacquire) and killed it after 150 s. symbolize.py on the build's unstripped
+servoshot (a stack scan without line tables, so some frames are stale):
+- the main thread: WebRender's `Device::link_program` -> `_mesa_marshal_GetProgramiv` ->
+  `_mesa_glthread_finish` -> a fence's `futex_wait`: waiting for glthread;
+- glthread's worker: `zink_draw` -> `update_gfx_pipeline` ->
+  `zink_gfx_program_update_optimal` -> `futex_wait`;
+- one more: `st_link_shader` -> `zink_link_gfx_shader` -> `futex_wait`;
+- Mesa's util_queue threads (zink's submit_queue, gfx_program_precompile_job) idle in
+  `cnd_wait`: no job pending, yet three threads wait on futexes. Rust's and
+  SpiderMonkey's threads all parked or idle.
+A lost futex wakeup, and the tree's Mesa has one: `src/util/futex.c` for `__plan9__`
+keeps one semaphore per hash bucket (256), and `futex_wake` releases min(waiters, count)
+on the bucket, not to a waiter of the address. A wake of A can go to a waiter of B in the
+same bucket (it finds its value unchanged and waits again, the permit used up) or to a
+newcomer on B (9front's semacquire takes an available count without queueing): A's
+waiter sleeps on. simple_mtx (`futex_wake(.., 1)`) and util_queue_fence both go through
+it; rare, as the hang (2 in 90 runs). Rust's std for plan9 has the right shape already
+(toolchain/rust, std's `sys/pal/plan9/proc.rs`): a queue of waiters per bucket, each
+with its own semaphore, woken by address. The fix belongs in the tree's Mesa (the GPU
+stack's owner); a stress test (two addresses of one bucket, wake 1) shows it first.
+Strongest candidate, not yet proved: the hang stays open until the fix and runs
+without it.

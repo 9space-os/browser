@@ -6,11 +6,13 @@
 # realistic case), hybrid, pipe (the baseline), relay.
 # usage: ipcbench.rc [SECONDS]   (per variant, default 600)
 rfork ne
+# this script's directory: /tests in a guest, /tests/browser in the X1's PXE root
+tests=`{basename -d $0}
 lim=$1
 if(~ $lim '') lim=600
 for(v in direct hybrid pipe relay){
 	echo '== ipcbench '^$v
-	@{ rfork ens; /tests/ipcbench $v } &
+	@{ rfork ens; $tests/ipcbench $v } &
 	job=$apid
 	t=0
 	while(test -e /proc/$job/status && ! ~ $t $lim){ sleep 1; t=`{echo $t + 1 | hoc} }

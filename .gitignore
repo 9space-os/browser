@@ -8,3 +8,4 @@
 /logs/
 /webfs-rs/target/
 /tests/ipcbench/target/
+/tests/procdump/target/

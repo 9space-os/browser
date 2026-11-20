@@ -7,7 +7,11 @@
 # Needs: the tree built for amd64 (TREE), the gcc cross compiler (GCC_DIR/build), the
 # Rust toolchain's stage1 rustc (RUST_DIR) and its cargo-plan9.toml.
 # usage: ./build.sh [PACKAGE...]   (default: servoshot servoshell webfs-rs; also
-#   ipcbench, tests/ipcbench: the IPC measurement for ipc-channel's plan9 backend)
+#   ipcbench, tests/ipcbench: the IPC measurement for ipc-channel's plan9 backend;
+#   procdump, tests/procdump: the procs' states at a hang)
+# The unstripped programs stay in CACHE/browser/debug/MD5/ (MD5 of the stripped one in
+# out/amd64): a dump's addresses are named with the very build that ran
+# (tests/symbolize.py).
 #   JOBS (default 8): cargo's -j; the build runs under nice -n 19
 set -e
 TOP=$(cd -P "$(dirname "$0")" && pwd -P)
@@ -67,11 +71,15 @@ for p in $pkgs; do
 			--features baked-in-resources,webgl,max_log_level,js_jit) ;;
 	webfs-rs)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path webfs-rs/Cargo.toml) ;;
 	ipcbench)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/ipcbench/Cargo.toml) ;;
+	procdump)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/procdump/Cargo.toml) ;;
 	*)	echo "build: unknown package $p" >&2; exit 2 ;;
 	esac
 	echo "build: $p (logs/build-$p.log)"
 	nice -n 19 cargo "${cfg[@]}" "${vendored[@]}" "${build[@]}" "${args[@]}" > logs/build-$p.log 2>&1 ||
 		{ tail -30 logs/build-$p.log; echo "build: $p failed" >&2; exit 1; }
 	$X-strip -o out/$objtype/$p "$CARGO_TARGET_DIR/$T/release/$p"
+	sum=$(md5sum < out/$objtype/$p | cut -d' ' -f1)
+	mkdir -p "$CACHE/browser/debug/$sum"
+	cp "$CARGO_TARGET_DIR/$T/release/$p" "$CACHE/browser/debug/$sum/$p"
 	ls -l out/$objtype/$p
 done

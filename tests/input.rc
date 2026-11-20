@@ -1,0 +1,60 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/input.rc: input to servoshell in a window of wsys, by script: mouse through
+# /dev/mousein (A x y buttons; 8/16 the wheel), keys through /dev/kbdin (lib.rc's type,
+# ctl, enter).  The page (pages/input.html) logs what it gets as "input: ..." on
+# servoshell's console; the checks read it.  The study's shellinput.rc, the page now from
+# /tests (no server), with checks.  servoshell sizes itself to 1024x740; the page's 0,0
+# is at the screen's 4,56 (border 4, servoshell's toolbar and tabs 52).
+# Output: "ok name" / "FAIL name: detail", then "input: N ok, M failed".
+rfork ne
+# this script's directory: /tests in a guest, /tests/browser in the X1's PXE root
+tests=`{basename -d $0}
+. $tests/lib.rc
+nok=0
+nfail=0
+fn ok { echo ok $*; nok=`{echo $nok + 1 | hoc} }
+fn fail { echo FAIL $*; nfail=`{echo $nfail + 1 | hoc} }
+gpu
+bind -a '#i' /dev
+bind -a '#m' /dev
+cat > /tmp/inputwin.rc <<'!'
+#!/bin/rc
+. $tests/lib.rc
+fn m { echo A $1 $2 $3; sleep 0.05 }
+fn click { { m $1 $2 1; m $1 $2 0 } >/dev/mousein; sleep 0.5 }
+fn wheel { for(i in `{seq $3}) { m $1 $2 $4; m $1 $2 0 } >/dev/mousein; sleep 1 }
+window -r 0 0 1280 800 'rc -c ''$tests/servoshell file://$tests/pages/input.html >/tmp/shell.log >[2=1]; echo servoshell: exit $status >>/tmp/shell.log'''
+sleep 25
+echo step: click the text field
+click 120 91
+echo step: type
+type 'plan9 servo'
+sleep 1
+echo step: wheel down 10
+wheel 500 400 10 16
+sleep 1
+echo step: wheel up 10
+wheel 500 400 10 8
+sleep 1
+echo step: click the link
+click 60 150
+sleep 6
+!
+chmod +x /tmp/inputwin.rc
+wsys -p -x -i /tmp/inputwin.rc >/tmp/wsys.log >[2=1]
+fn saw { grep -s 'input: '^$1 /tmp/shell.log }
+if(saw 'loaded size') ok loaded
+if not fail loaded: no "loaded size" in the log of servoshell
+if(saw 'focus t') ok focus
+if not fail focus: the click on the text field gave no focus
+if(saw 'value "plan9 servo"') ok typed
+if not fail typed: `{grep -a 'value ' /tmp/shell.log | tail -1}
+if(grep -s 'input: scrollY [1-9]' /tmp/shell.log) ok wheel-down
+if not fail wheel-down: no scrollY above 0
+if(grep -s 'input: scrollY 0' /tmp/shell.log) ok wheel-up
+if not fail wheel-up: not back at scrollY 0
+if(saw 'navigated to page two') ok link
+if not fail link: page two did not load
+echo '== servoshell log (without frame stats)'; grep -av '^wsi plan9 [0-9]' /tmp/shell.log | sed 30q
+echo input: $nok ok, $nfail failed

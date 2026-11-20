@@ -9,7 +9,9 @@
 #   /mnt/web); memwatch: memory and fds each second
 # Output per site: servoshot's "Complete at" lines, "requests: N" through /mnt/web.
 rfork ne
-. /tests/lib.rc
+# this script's directory: /tests in a guest, /tests/browser in the X1's PXE root
+tests=`{basename -d $0}
+. $tests/lib.rc
 list=$1
 shift
 direct=()
@@ -31,7 +33,7 @@ for(name in `{awk '{print $1}' $list}){
 	echo '== '^$name $url
 	@{
 		rfork ens
-		/tests/servoshot $url /tmp/web-$name.png 1920x1080 3000 120 >[2=1] | grep -v '^servoshot: frame|^console (Log|Warn|Info|Debug)'
+		$tests/servoshot $url /tmp/web-$name.png 1920x1080 3000 120 >[2=1] | grep -v '^servoshot: frame|^console (Log|Warn|Info|Debug)'
 		echo servoshot status $status
 	} &
 	job=$apid
@@ -46,6 +48,8 @@ for(name in `{awk '{print $1}' $list}){
 	}
 	if(test -e /proc/$job/status){
 		echo watchdog: killing $name after $t s
+		# the procs' states first (tests/procdump; tests/symbolize.py names the addresses)
+		if(test -x $tests/procdump) $tests/procdump -w 64 servoshot | sed 's/^/dump: /'
 		echo kill > /proc/$job/notepg
 		sleep 2
 	}

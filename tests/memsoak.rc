@@ -1,0 +1,70 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/memsoak.rc: servoshell in wsys for a long time (default 2 h), visiting the real
+# sites of realweb-rep5.list in turn through its address bar (lib.rc's go: Ctrl-L, the
+# URL, Enter), as a person would.  Every SAMPLE seconds a line
+#   mem: T s user PAGES shell KB procs N fds N
+# (the system's user pages from /dev/swap; servoshell's largest ps memory, its segments,
+# shared ones counted once; its procs; the open files of its first proc).  At the end:
+# whether servoshell still runs, and first, peak and last of both memory numbers.
+# usage: memsoak.rc [SECONDS [PERIOD [SAMPLE]]]   (7200, 90, 60)
+# The guest needs room for it: GUEST_TIMEOUT=9000 CMDWAIT=8000 tests/guest.sh 'rc /tests/memsoak.rc'
+# (guest.sh's defaults, 5400 and 6000 s, end a 2 h run early).
+rfork ne
+# this script's directory: /tests in a guest, /tests/browser in the X1's PXE root
+tests=`{basename -d $0}
+. $tests/lib.rc
+dur=$1; if(~ $dur '') dur=7200
+per=$2; if(~ $per '') per=90
+smp=$3; if(~ $smp '') smp=60
+gpu
+bind -a '#i' /dev
+bind -a '#m' /dev
+net
+web
+# the window's script: its parameters first, then the loop (quoted: nothing expands here)
+{
+	echo 'dur='^$dur^' per='^$per^' smp='^$smp
+	# the list's URLs, once each (one word: rc's ^ would pair a list element by element)
+	urls=`{awk '!seen[$2]++ {print $2}' $tests/realweb-rep5.list}
+	echo 'sites=('^$"urls^')'
+	cat <<'!'
+. $tests/lib.rc
+window -r 0 0 1280 800 'rc -c ''$tests/servoshell https://de.wikipedia.org/wiki/Wikipedia:Hauptseite >/tmp/shell.log >[2=1]; echo servoshell: exit $status >>/tmp/shell.log'''
+sleep 30
+t=0
+i=1
+next=$per
+while(! ~ $t $dur){
+	if(~ $t $next){
+		echo soak: $t s go $sites($i)
+		go $sites($i)
+		i=`{echo $i % $#sites + 1 | hoc}
+		next=`{echo $next + $per | hoc}
+	}
+	if(~ `{echo $t % $smp | hoc} 0){
+		p=`{ps | awk '$NF == "servoshell" {print $2}'}
+		if(~ $#p 0){ echo soak: $t s servoshell is gone; t=$dur }
+		if not {
+			kb=`{ps | awk '$NF == "servoshell" {sub(/K/, "", $5); if($5 > m) m = $5} END {print m}'}
+			echo mem: $t s user `{grep user /dev/swap | awk '{print $1}'} shell $kb procs $#p fds `{awk 'NR > 1' /proc/$p(1)^/fd | wc -l}
+		}
+	}
+	if(! ~ $t $dur){
+		sleep 1
+		t=`{echo $t + 1 | hoc}
+	}
+}
+!
+} > /tmp/soakwin.rc
+chmod +x /tmp/soakwin.rc
+wsys -p -x -i /tmp/soakwin.rc >/tmp/wsys.log >[2=1]
+echo '== the samples'
+grep -a '^mem: |^soak: ' /tmp/wsys.log
+awk '/^mem: / { u = $5; k = $7; if(n == 0) { u0 = u; k0 = k } if(u > um) um = u; if(k > km) km = k; n++ }
+	END { if(n) printf "memsoak: %d samples; user pages first %d peak %d last %d; shell KB first %d peak %d last %d\n", n, u0, um, u, k0, km, k }' /tmp/wsys.log
+if(grep -s 'servoshell: exit' /tmp/shell.log) echo 'memsoak: FAIL servoshell ended:' `{grep 'servoshell: exit' /tmp/shell.log}
+if not if(grep -s 'servoshell is gone' /tmp/wsys.log) echo 'memsoak: FAIL servoshell gone'
+if not echo 'memsoak: ok servoshell ran the whole time'
+echo '== servoshell log, errors'; grep -aiE 'panic|error|abort|trap' /tmp/shell.log | sed 20q
+echo kill > /proc/$webpid/note

@@ -30,7 +30,10 @@ From the feasibility study (2026-11-16/17), now on a Servo nightly. Log of the w
 - `webfs-rs/`: our own (MIT).
 - `tests/`: the guest tests (`tests/guest.sh` on the host: QEMU with venus, one guest at a
   time; `lib.rc`: the GPU driver only if none serves, webfs-rs on `/mnt/web` in a private
-  name space; `realweb.rc` the real sites, `shell.rc` servoshell in wsys) and `pages/`.
+  name space; `realweb.rc` the real sites, `shell.rc` servoshell in wsys, the checks
+  `webfskind.rc`, `webfsbig.rc`, `clipfallback.rc`, `ipcbench.rc`) and `pages/`;
+  `procdump/` (the procs' states at a hang, realweb's watchdog) with `symbolize.py` (its
+  addresses named on the host), `ipcbench/` (messages between processes).
 - `compat/include`: what APE lacks for SpiderMonkey (`memalign`, `<sys/syscall.h>`,
   `intptr_t` from `<unistd.h>`), forced into C/C++ compiles; goes when APE has them.
 - `pkgconfig/`: the tree's FreeType, fontconfig and zlib for the crates' pkg-config

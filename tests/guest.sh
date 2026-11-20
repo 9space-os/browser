@@ -22,6 +22,10 @@ if pgrep -f '^(/[^ ]*/)?qemu-system' > /dev/null; then
 	echo "guest: a QEMU runs already (pgrep -f '^qemu-system'): not started" >&2
 	exit 3
 fi
+# venus needs a GPU on the host (egl-headless renders there): none while the card is
+# bound to vfio-pci for a passthrough guest
+ls /dev/dri/renderD* > /dev/null 2>&1 ||
+	{ echo "guest: no render node on the host (/dev/dri/renderD*): the GPU is elsewhere (vfio-pci?)" >&2; exit 3; }
 O=$TOP/out/amd64
 for p in servoshot servoshell webfs-rs; do
 	[ -x "$O/$p" ] || { echo "guest: no $O/$p (./build.sh)" >&2; exit 1; }
@@ -33,6 +37,7 @@ export SMP=${SMP:-4} MEM=$mem CMDWAIT=${CMDWAIT:-6000} GUEST_TIMEOUT=${GUEST_TIM
 export QEMU_EXTRA="-vga none -display egl-headless -device virtio-gpu-gl-pci,blob=true,venus=true,hostmem=${HOSTMEM:-1G} -object memory-backend-memfd,id=mem1,size=${mem}M,share=on -machine memory-backend=mem1"
 files=("$O/servoshot" "$O/servoshell" "$O/webfs-rs" "$TOP"/tests/*.rc "$TOP"/tests/*.list)
 [ -x "$O/ipcbench" ] && files+=("$O/ipcbench")	# ./build.sh ipcbench
+[ -x "$O/procdump" ] && files+=("$O/procdump")	# ./build.sh procdump (realweb's watchdog)
 # earlier builds kept for negative checks (programme.before): taken along when there
 for f in "$O"/*.before; do [ -x "$f" ] && files+=("$f"); done
 exec "$RUST_DIR/tests/guest.sh" -x "/sys/lib/tls/ca.pem=$DISTFILES/$ca" \

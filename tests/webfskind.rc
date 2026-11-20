@@ -7,7 +7,9 @@
 # usage: webfskind.rc [URL]   (default: de.wikipedia's main page)
 # Output: "ok name" / "FAIL name: detail", then "webfskind: N ok, M failed".
 rfork ne
-. /tests/lib.rc
+# this script's directory: /tests in a guest, /tests/browser in the X1's PXE root
+tests=`{basename -d $0}
+. $tests/lib.rc
 url=$1
 if(~ $url '') url=https://de.wikipedia.org/wiki/Wikipedia:Hauptseite
 nok=0
@@ -25,7 +27,7 @@ web -d
 	if(test -e $d/head) ok webfs-rs-head-at-clone
 	if not fail webfs-rs-head-at-clone: no $d/head before a request
 }
-@{ rfork e; /tests/servoshot $url /tmp/kind-rs.png 1280x800 3000 60 >/tmp/kind-rs.log >[2=1] }
+@{ rfork e; $tests/servoshot $url /tmp/kind-rs.png 1280x800 3000 60 >/tmp/kind-rs.log >[2=1] }
 if(grep -s 'servoshot: Complete at' /tmp/kind-rs.log) ok webfs-rs-loads
 if not fail webfs-rs-loads: `{grep -i 'webfs|error' /tmp/kind-rs.log | sed 3q}
 if(grep -s 'not webfs-rs' /tmp/kind-rs.log) fail webfs-rs-accepted: refused webfs-rs
@@ -38,12 +40,12 @@ unmount /mnt/web >[2]/dev/null
 webfs -m /mnt/web
 if(! test -e /mnt/web/clone){ fail webfs-mounted: 9front webfs not on /mnt/web }
 if not {
-	@{ rfork e; /tests/servoshot $url /tmp/kind-9.png 1280x800 3000 60 >/tmp/kind-9.log >[2=1] }
-	# the refusal's own line, once per process (its text also comes back in each
+	@{ rfork e; $tests/servoshot $url /tmp/kind-9.png 1280x800 3000 60 >/tmp/kind-9.log >[2=1] }
+	# the refusal's own log line, once per process (its text also comes back in each
 	# refused request's error)
-	n=`{grep -c '^servo: the webfs at' /tmp/kind-9.log}
+	n=`{grep -c 'ERROR net::webfs\] the webfs at' /tmp/kind-9.log}
 	if(~ $n 1) ok webfs-refused-once
-	if not fail webfs-refused-once: $n lines \"servo: the webfs at\"
+	if not fail webfs-refused-once: $n log lines \"ERROR net::webfs] the webfs at\"
 	echo '-- the lines naming it:'; grep 'not webfs-rs' /tmp/kind-9.log | sed 4q
 }
 unmount /mnt/web >[2]/dev/null

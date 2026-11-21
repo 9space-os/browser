@@ -549,3 +549,29 @@ minute. Results in CACHE/browser/memsoak-20261121-1038/.
   returned at once), Plan 9's grep has no -a, the end said "ok" without a single sample,
   its peak compared "user" as strings (56365/707571): all fixed. soak.sh broke after this
   run (I edited it while it ran): console.log and summary.txt copied by hand.
+
+### The browser on the CD (dist/bin/mkcd -browser), 2026-11-21
+
+- scripts/cd-files.sh DEST [OBJTYPE] puts the CD's browser files into a staged root and
+  names them (tree scripts/guest/stage-dist.sh BROWSER=1 calls it): /$objtype/bin/servoshell
+  and webfs-rs, /rc/bin/browser (plan9/browser.rc, browser(1)), /sys/lib/browser
+  (LICENSES.md, the MPL's text, SOURCES: the MPL's source offer, generated from sources.txt
+  and the distribution's distfiles.list with the commits of this part and the Rust
+  toolchain; md5sum.txt). servoshot stays off (a test tool). It unsets DIST: stage-dist's
+  own DIST (its sys/lib/dist, exported) left SOURCES without archives once; it now stops
+  when an archive is missing.
+- browser [url]: webfs-rs on /mnt/web in a private name space, then servoshell; its settings
+  in $home/lib/servo, or /tmp/servo where the home cannot be written (the live CD:
+  servoshell stops when it cannot make its directory, "Could not create config_dir").
+- Needs the profile full: wsys and the fonts (ui) and a GPU driver (gpu: gpustart,
+  aux/i915, amdgpu, virtiogpu); servoshell has Mesa linked in but no driver.
+- Tested: tests/iso BROWSER=1 PROFILE=full 11/0 (the files on the CD, every boot to wsys);
+  mkcd -mcp -browser full 3153924096 bytes, mkiso's 6 GB guest enough; installed onto a
+  disk image (mkdisk.sh, the installer's steps): browser in wsys on venus loaded
+  de.wikipedia over https, drawn (cache/browser/runs/inst-browser.png); the live CD
+  (-ini monitor=virtiogpu): with d1's gpustart fix (tree c2c715655) the GPU desktop, and
+  with the network configured (a live CD does not: ip/ipconfig, ndb/dns -r) the main page
+  drawn (cache/browser/runs/cdboot/livecd-browser.png). Without a network Servo says "bad
+  status """: browser(1) says so.
+- Found on the way: gpustart's /sys/log probe ended the script on a read-only /sys/log (the
+  live CD: no GPU driver at all with monitor=i915/amdgpu/virtiogpu); d1 fixed it.

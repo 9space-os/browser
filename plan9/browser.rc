@@ -1,0 +1,31 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# browser [URL]: Servo for 9space (servoshell, browser(1)) in this window of wsys. Servo's
+# requests go through webfs-rs, which it needs on /mnt/web (its extensions to webfs(4):
+# multi-line ctl, redirect and cookies off, head): one for this browser is mounted there
+# in a private name space, so 9front's webfs on /mnt/web stays as it was for the rest.
+# Installed as /rc/bin/browser (tree scripts/guest/stage-dist.sh, BROWSER=1).
+rfork ne
+fn usage { echo 'usage: browser [URL]' >[1=2]; exit usage }
+if(~ $1 -*) usage
+if(! ~ $#* 0 1) usage
+unmount /mnt/web >[2]/dev/null
+webfs-rs -m /mnt/web >[2]/tmp/browser.webfs.log &
+webpid=$apid
+for(i in 1 2 3 4 5 6 7 8 9 10){
+	if(! test -e /mnt/web/clone) sleep 0.5
+}
+if(! test -e /mnt/web/clone){
+	echo 'browser: webfs-rs did not mount /mnt/web:' >[1=2]
+	cat /tmp/browser.webfs.log >[1=2]
+	exit 'no webfs-rs'
+}
+# servoshell's settings in $home/lib/servo; a home it cannot write (the live CD's) gets
+# /tmp/servo, for this session only (servoshell stops when it cannot make its directory)
+cfg=()
+if(! test -d $home/lib/servo && ! mkdir -p $home/lib/servo >[2]/dev/null)
+	cfg=(--config-dir /tmp/servo)
+servoshell $cfg $*
+st=$status
+echo kill >/proc/$webpid/note >[2]/dev/null
+exit $st

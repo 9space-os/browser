@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 21 Nov 2026 08:07:34 +0100
+Subject: [PATCH] plan9: the refusal of a webfs without webfs-rs' extensions
+ once, by the log (no eprintln beside it)
+
+servoshot has a logger (env_logger: errors to stderr by default), so
+the line came twice, from eprintln and from log::error; the comment
+saying an embedder without a logger would swallow it was wrong.
+browser/tests/webfskind.rc counts the log line: one (2026-11-21).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/net/webfs.rs | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/components/net/webfs.rs b/components/net/webfs.rs
+index 4c49913bb008c5362e55fe251cd9a5577256b0e7..b959fbd8bc822c25255e704075a08b75599b5185 100644
+--- a/components/net/webfs.rs
++++ b/components/net/webfs.rs
+@@ -63,8 +63,6 @@ fn webfs_rs(dir: &str) -> Result<(), String> {
+              webfs-rs' extensions (multi-line ctl, cookies off, redirect off, head); \
+              start webfs-rs there, or SERVO_NET=direct"
+         );
+-        // to stderr too: an embedder without a logger (servoshot) would swallow it
+-        eprintln!("servo: {e}");
+         log::error!("{e}");
+         Err(e)
+     })

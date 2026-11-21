@@ -511,3 +511,17 @@ without it.
   ended at 73); the freeze 1 in 163 and not caught: open. The next realweb runs keep
   QEMU_DEBUG; on a freeze: ps -a and kstacks over the serial rc, then `info registers -a`
   two or three times, `info cpus`, gdbserver and `bt` per thread (9space-d1's list).
+
+### input and servoshell on 6a's blob segments (tree 9883f4414), 2026-11-21
+
+- tree 9883f4414 changed Mesa's venus renderer for plan9 (`vn_renderer_plan9.c`: a blob
+  per #g segment, "map r seg va size info"), so libvulkan.a was newer than the programs:
+  build.sh's cargorelink linked servoshot and servoshell again by itself (no hand
+  removal): servoshot 9a0be31014a855e7023724261bba8916, servoshell
+  e007f9858d33cc0539c589b90dfaaa0d (md5sum).
+- One guest (QEMU_DEBUG): input 6/6 (loaded, focus, typed "plan9 servo", wheel down and
+  back, the link followed: the input test's first full run, keys by aux/kbdtype);
+  shell.rc: "wsi plan9: wsys has the buffers", the screen saved.
+- servo 0d93a018bf (patches/servo 0021): the refusal's eprintln went (the change noted in
+  "The hang after Complete", built since 2026-11-21's first build; webfskind counts the one
+  log line, 4/4).

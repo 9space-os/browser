@@ -60,6 +60,12 @@ for f in pkgconfig/*.pc.in; do
 done
 export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR_x86_64_unknown_plan9=$pc PKG_CONFIG_PATH_x86_64_unknown_plan9=
 
+# a std of RUST_DIR built again by the same rustc (a fix in std): what cargo built with the
+# other goes (the tree's scripts/build/cargostd.sh, as its cargo.sh; cargo looks at
+# rustc's version only); the C libraries of the tree: cargorelink below
+. "$TREE/scripts/build/cargostd.sh"
+. "$TREE/scripts/build/cargorelink.sh"
+cargostd "$CARGO_TARGET_DIR" $T
 vendored=(--config "$TOP/cargo-vendored.toml")
 build=(build --release --frozen --target $T -j "${JOBS:-8}")
 mkdir -p out/$objtype logs
@@ -75,18 +81,9 @@ for p in $pkgs; do
 	*)	echo "build: unknown package $p" >&2; exit 2 ;;
 	esac
 	# cargo has no fingerprint of the tree's static libraries (surfman's and wgpu-hal's
-	# #[link(name = "vulkan")], APE's libraries: found on the linker's search path): a
-	# program older than one of them goes, so that cargo links it again (else a rebuilt
-	# libvulkan.a, e.g. Mesa 0049's futex, never reaches the browser): its copy in
-	# release/ and the linked file in release/deps/ (NAME-HASH, - as _), which cargo
-	# copies back when that one is still there
-	bin=$CARGO_TARGET_DIR/$T/release/$p
-	if [ -e "$bin" ] && [ -n "$(find "$TREE/$objtype/lib.gcc" -name '*.a' -newer "$bin" -print -quit)" ]; then
-		echo "build: $p is older than the tree's libraries: linked again"
-		find "$CARGO_TARGET_DIR/$T/release/deps" -maxdepth 1 -type f -perm -u+x \
-			-regex ".*/${p//-/_}-[0-9a-f]+" -delete
-		rm -f "$bin"
-	fi
+	# #[link(name = "vulkan")], APE's): a program older than one of them is linked again
+	# (the tree's scripts/build/cargorelink.sh, as its cargo.sh)
+	cargorelink "$CARGO_TARGET_DIR/$T/release" "$TREE/$objtype/lib.gcc" "$p"
 	echo "build: $p (logs/build-$p.log)"
 	nice -n 19 cargo "${cfg[@]}" "${vendored[@]}" "${build[@]}" "${args[@]}" > logs/build-$p.log 2>&1 ||
 		{ tail -30 logs/build-$p.log; echo "build: $p failed" >&2; exit 1; }

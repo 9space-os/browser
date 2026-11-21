@@ -484,3 +484,30 @@ without it.
   servoshot's output pipe, realweb's watchdog fires. Not the futex; std's, to its owner
   (fix: unlink after the frees, under the list's lock, so end_program either kills the
   thread or finds it gone).
+
+### std's exit fix in the browser, a whole-guest freeze once (2026-11-21)
+
+- toolchain/rust b92d626 (rust.git cdb25d905e, patches/rust 0028): a program's end kills
+  every proc that can hold malloc's lock (`EXITING`; a proc's start and end under
+  `ALL_LOCK`); tests/exitrace there: 101 procs left of 500 runs before, none after.
+- build.sh sources the tree's scripts/build/cargostd.sh and cargorelink.sh (tree
+  be821f7e1, the one function of cargo.sh and this): a std of RUST_DIR built again empties
+  the plan9 target (stamps `target/*.std`), a program older than the tree's archives is
+  linked again. The first build after it: all of it again, ~50 min.
+- servoshot 9060176c84f027b71ed4886c48799a90, servoshell e967f5f2d7eacc85877df4c0f76591e4,
+  webfs-rs 9c838772a1fc7c9f5fe6da87616bbf75, procdump ef6e6c2a656d581d584496acb4002928
+  (md5sum); in servoshot std's `end_thread`/`EXITING` and Mesa 0049's 0x1000-byte
+  `futex_buckets` (nm).
+- realweb 3 x rep5, first run: the whole guest silent at run 73 (tagesschau-3, after
+  "rendering context"): no line for 79 min, not even realweb's watchdog (rc, 150 s);
+  GUEST_TIMEOUT ended it, and toolchain/rust's tests/guest.sh said nothing and exited 0
+  (fixed there, faee713: 124 and the console up to then). Host journal: nothing.
+- The rerun with a QMP socket and a second rc on the guest's eia1 (tests/guest.sh
+  `QEMU_DEBUG`; scripts/debug/qemu-ctl.py DIR ser/hmp; the kernel kept for gdb): 90/90
+  Complete, 90 pictures written, no watchdog. Mean first Complete, s (min-max):
+  wp-hauptseite 2.09 (0.63-2.88), wp-plan9 1.59 (0.51-2.28), tagesschau 2.81 (1.39-4.87),
+  heise 3.49 (1.41-5.41), github 2.65 (1.16-5.44), mdn 1.73 (0.52-3.31).
+- So with both fixes: the futex hang 0 in 180, the exit hang 0 in 162 (the first run
+  ended at 73); the freeze 1 in 163 and not caught: open. The next realweb runs keep
+  QEMU_DEBUG; on a freeze: ps -a and kstacks over the serial rc, then `info registers -a`
+  two or three times, `info cpus`, gdbserver and `bt` per thread (9space-d1's list).

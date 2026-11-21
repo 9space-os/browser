@@ -10,6 +10,8 @@
 # usage: tests/guest.sh 'rc /tests/realweb.rc /tests/realweb-rep5.list' ...
 #   HOSTMEM (default 1G): venus' host-visible window (256M was too small for long pages)
 #   MEM (default 4096): the guest's memory in MB
+#   QEMU_DEBUG: more QEMU options, e.g. a QMP socket and a second serial line for
+#   scripts/debug/qemu-ctl.py (the tree's "Debugging a hung guest")
 #   GUEST_TIMEOUT (default 5400): seconds for the whole guest (the toolchain's
 #   guest.sh: 600 without it, too short for realweb; the log only comes at the end)
 set -e
@@ -34,7 +36,7 @@ ca=$(awk -F'\t' '$1 ~ /^cacert-.*\.pem$/ {print $1}' "$DIST/distfiles.list" | so
 [ -s "$DISTFILES/$ca" ] || { echo "guest: no $DISTFILES/$ca (dist/bin/fetch)" >&2; exit 1; }
 mem=${MEM:-4096}
 export SMP=${SMP:-4} MEM=$mem CMDWAIT=${CMDWAIT:-6000} GUEST_TIMEOUT=${GUEST_TIMEOUT:-5400}
-export QEMU_EXTRA="-vga none -display egl-headless -device virtio-gpu-gl-pci,blob=true,venus=true,hostmem=${HOSTMEM:-1G} -object memory-backend-memfd,id=mem1,size=${mem}M,share=on -machine memory-backend=mem1"
+export QEMU_EXTRA="-vga none -display egl-headless -device virtio-gpu-gl-pci,blob=true,venus=true,hostmem=${HOSTMEM:-1G} -object memory-backend-memfd,id=mem1,size=${mem}M,share=on -machine memory-backend=mem1 ${QEMU_DEBUG:-}"
 files=("$O/servoshot" "$O/servoshell" "$O/webfs-rs" "$TOP"/tests/*.rc "$TOP"/tests/*.list)
 [ -x "$O/ipcbench" ] && files+=("$O/ipcbench")	# ./build.sh ipcbench
 [ -x "$O/procdump" ] && files+=("$O/procdump")	# ./build.sh procdump (realweb's watchdog)

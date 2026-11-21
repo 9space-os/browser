@@ -456,3 +456,31 @@ with its own semaphore, woken by address. The fix belongs in the tree's Mesa (th
 stack's owner); a stress test (two addresses of one bucket, wake 1) shows it first.
 Strongest candidate, not yet proved: the hang stays open until the fix and runs
 without it.
+
+### The futex fix in the browser (tree 051282470, Mesa 0049), 2026-11-21
+
+- build.sh relinks now: cargo has no fingerprint of the tree's static libraries
+  (surfman's and wgpu-hal's `#[link(name = "vulkan")]`, APE's: found on the search
+  path), so the first build after the new libvulkan.a gave byte-identical programs.
+  A program older than one of `$TREE/amd64/lib.gcc/**/*.a` loses its `release/` copy
+  and its `release/deps/NAME-HASH` (cargo copies that one back), as the tree's
+  scripts/build/cargo.sh does. To go into one function both source
+  (scripts/build/cargorelink.sh), with std's cargostd, in a later slot.
+- servoshot f4e7d53d252caa3f1c6ddfc04a0f9dd9, servoshell 7a371540a9d004e6b5d5c8bdc1dbda0a
+  (md5sum); the new futex is in: `futex_buckets` 0x800 -> 0x1000 bytes (nm -S of the
+  unstripped servoshot, a lock and a head per bucket).
+- realweb 3 x rep5 in one guest: 90/90 reached Complete. Mean first Complete, s
+  (min-max): wp-hauptseite 2.17 (0.69-3.68), wp-plan9 2.06 (0.68-3.85), tagesschau 2.54
+  (1.29-4.15), heise 3.20 (1.52-5.05), github 2.32 (1.09-4.41), mdn 1.78 (0.52-4.43).
+- The hang after Complete with Mesa's threads in futex_wait (servoshot never wrote its
+  picture): 0 in 90 (before: 2 in 90, wp-plan9-5 and mdn-2).
+- Another hang, 2 in 90 (github-2, heise-3): after "OUT written", at the exit. The dump:
+  the procs left are threads finishing (`__rust_plan9_threadstart` ->
+  `free_thread_data` / `free`), all asleep in `plock` (malloc's pool lock); main is gone.
+  std's `end_program` (toolchain/rust, sys/pal/plan9/proc.rs) kills the other threads
+  one by one (proc(3) ctl kill): one killed inside malloc dies with the lock held; a
+  thread that is finishing has taken itself off the list (`free_thread_data` unlinks
+  before its `free`s), is not killed, and waits for that lock for ever; its procs hold
+  servoshot's output pipe, realweb's watchdog fires. Not the futex; std's, to its owner
+  (fix: unlink after the frees, under the list's lock, so end_program either kills the
+  thread or finds it gone).

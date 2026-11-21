@@ -511,6 +511,14 @@ without it.
   ended at 73); the freeze 1 in 163 and not caught: open. The next realweb runs keep
   QEMU_DEBUG; on a freeze: ps -a and kstacks over the serial rc, then `info registers -a`
   two or three times, `info cpus`, gdbserver and `bt` per thread (9space-d1's list).
+- How strong that is (2026-11-21): with Mesa 0049 in, 252 page loads without the futex hang
+  (90, then 72 before the freeze, then 90; "180" above undercounts). At the rate before
+  (2 in 90) that many clean loads would come by chance about 0.4 % of the time; one batch of
+  90 alone about 1 in 7. The rate rests on two events, and that the hangs were this lost
+  wakeup is an inference from one dump: proved is the futex.c defect (tests/gpu
+  futexstress, 3/3 FAIL before, 3/3 ok after), likely its link to the browser hang. Keep
+  counting futex-type hangs (Mesa threads in futex_wait, the picture not written) in
+  every realweb run.
 
 ### input and servoshell on 6a's blob segments (tree 9883f4414), 2026-11-21
 
@@ -575,3 +583,20 @@ minute. Results in CACHE/browser/memsoak-20261121-1038/.
   status """: browser(1) says so.
 - Found on the way: gpustart's /sys/log probe ended the script on a read-only /sys/log (the
   live CD: no GPU driver at all with monitor=i915/amdgpu/virtiogpu); d1 fixed it.
+
+### The memory probe: every page load keeps its memory (2026-11-21)
+
+memsoak.rc MODE, 30 min each, servoshell 1bb52cf0 (as the 2 h soak), QEMU 4 GB, venus; a
+sample a minute with servoshell's heap (brk segment) and gpu (Phys and Shared) in KB;
+CACHE/browser/runs/memprobe/.
+| mode | what | heap start -> 29 min | per load |
+|---|---|---|---|
+| idle | one page, no navigation | 115 -> 128 MB | (0.4 MB a minute) |
+| same | Wikipedia's main page loaded again every 90 s | 114 -> 653 MB | ~28 MB |
+| rotate | the six sites in turn | 115 -> 1723 MB | ~85 MB |
+gpu flat in all three (355-378 MB: venus' window and blobs). So: not a leak while idle and
+not a cache by URL: every load keeps memory sized by its page, the same URL too.
+Candidates: servoshell's session history (each address-bar load is a new entry, its
+document kept: bfcache) or a per-load leak (ours: mozjs' GC without mmap, ipc-channel
+in-process, webfs net; or Servo's). Next: the same sequence on the Linux host with the same
+nightly; then history's length (a pref, or back/forward cache off) on plan9.

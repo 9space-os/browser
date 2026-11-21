@@ -49,12 +49,12 @@ if not fail loaded: no "loaded size" in the log of servoshell
 if(saw 'focus t') ok focus
 if not fail focus: the click on the text field gave no focus
 if(saw 'value "plan9 servo"') ok typed
-if not fail typed: `{grep -a 'value ' /tmp/shell.log | tail -1}
+if not fail typed: `{grep 'value ' /tmp/shell.log | tail -1}
 if(grep -s 'input: scrollY [1-9]' /tmp/shell.log) ok wheel-down
 if not fail wheel-down: no scrollY above 0
 if(grep -s 'input: scrollY 0' /tmp/shell.log) ok wheel-up
 if not fail wheel-up: not back at scrollY 0
 if(saw 'navigated to page two') ok link
 if not fail link: page two did not load
-echo '== servoshell log (without frame stats)'; grep -av '^wsi plan9 [0-9]' /tmp/shell.log | sed 30q
+echo '== servoshell log (without frame stats)'; grep -v '^wsi plan9 [0-9]' /tmp/shell.log | sed 30q
 echo input: $nok ok, $nfail failed

@@ -525,3 +525,27 @@ without it.
 - servo 0d93a018bf (patches/servo 0021): the refusal's eprintln went (the change noted in
   "The hang after Complete", built since 2026-11-21's first build; webfskind counts the one
   log line, 4/4).
+
+### memsoak: servoshell's memory grows with each page (2026-11-21)
+
+servoshell 1bb52cf0edcd3bec44bc272f1411e72d (std with eprintln's one write), tree 0e50f1ba7,
+QEMU 4 GB, venus; tests/soak.sh with QEMU_DEBUG (a second rc on eia1), the six sites of
+realweb-rep5.list in turn every 90 s through the address bar (aux/kbdtype), a sample a
+minute. Results in CACHE/browser/memsoak-20261121-1038/.
+- servoshell 166 MB at the start, then ~57 MB more for every page visited, never
+  levelling off: 864 MB at 9 min, 1.81 GB at 29, 2.57 GB at 44 (user pages 56365 ->
+  665659 of 707571).
+- Where: its malloc heap. /proc/328/segment at 1.8 GB: the brk Bss 0x98bd000-0x76a7c000
+  (1.83 GB); its Phys (#g blob) segments a few MB, Shared ~37 MB (venus' window): not GPU
+  memory. APE's pool malloc gives no brk memory back: this is what was live at the peak.
+- At ~45 min the pager killed servoshell (all 33 of its procs, "Killed: Insufficient
+  physical memory") and nothing else: wsys (nokill since tree 518c3fa67) stayed, memsoak's
+  rc ended normally, the system came back. memsoak: FAIL servoshell ended.
+- Open: per-visit retention or a steady leak, ours or upstream's: the probe in
+  CACHE/browser/memprobe-plan.txt (memsoak.rc MODE idle | same | rotate, the heap and gpu
+  KB in each sample; then the same sequence on the Linux host). browser(1)'s BUGS: memory
+  grows with each page visited, restart after long sessions.
+- On the way, memsoak's first real run: the script for wsys -i had no #!/bin/rc (wsys
+  returned at once), Plan 9's grep has no -a, the end said "ok" without a single sample,
+  its peak compared "user" as strings (56365/707571): all fixed. soak.sh broke after this
+  run (I edited it while it ran): console.log and summary.txt copied by hand.

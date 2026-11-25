@@ -4,7 +4,7 @@
 # requests go through webfs-rs, which it needs on /mnt/web (its extensions to webfs(4):
 # multi-line ctl, redirect and cookies off, head): one for this browser is mounted there
 # in a private name space, so 9front's webfs on /mnt/web stays as it was for the rest.
-# Installed as /rc/bin/browser (tree scripts/guest/stage-dist.sh, BROWSER=1).
+# Installed as /rc/bin/browser (tree sys/src/build/host/guest/stage-dist.sh, BROWSER=1).
 rfork ne
 fn usage { echo 'usage: browser [URL]' >[1=2]; exit usage }
 if(~ $1 -*) usage

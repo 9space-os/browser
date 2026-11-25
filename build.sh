@@ -61,10 +61,10 @@ done
 export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR_x86_64_unknown_plan9=$pc PKG_CONFIG_PATH_x86_64_unknown_plan9=
 
 # a std of RUST_DIR built again by the same rustc (a fix in std): what cargo built with the
-# other goes (the tree's scripts/build/cargostd.sh, as its cargo.sh; cargo looks at
+# other goes (the tree's sys/src/build/step/cargostd.sh, as its cargo.sh; cargo looks at
 # rustc's version only); the C libraries of the tree: cargorelink below
-. "$TREE/scripts/build/cargostd.sh"
-. "$TREE/scripts/build/cargorelink.sh"
+. "$TREE/sys/src/build/step/cargostd.sh"
+. "$TREE/sys/src/build/step/cargorelink.sh"
 cargostd "$CARGO_TARGET_DIR" $T
 vendored=(--config "$TOP/cargo-vendored.toml")
 build=(build --release --frozen --target $T -j "${JOBS:-8}")
@@ -82,7 +82,7 @@ for p in $pkgs; do
 	esac
 	# cargo has no fingerprint of the tree's static libraries (surfman's and wgpu-hal's
 	# #[link(name = "vulkan")], APE's): a program older than one of them is linked again
-	# (the tree's scripts/build/cargorelink.sh, as its cargo.sh)
+	# (the tree's sys/src/build/step/cargorelink.sh, as its cargo.sh)
 	cargorelink "$CARGO_TARGET_DIR/$T/release" "$TREE/$objtype/lib.gcc" "$p"
 	echo "build: $p (logs/build-$p.log)"
 	nice -n 19 cargo "${cfg[@]}" "${vendored[@]}" "${build[@]}" "${args[@]}" > logs/build-$p.log 2>&1 ||

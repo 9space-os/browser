@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 # scripts/cd-files.sh DEST [OBJTYPE]: the browser's files for an install CD (the tree's
-# scripts/guest/stage-dist.sh, BROWSER=1; dist/bin/mkcd -browser) into DEST, its staged
+# sys/src/build/host/guest/stage-dist.sh, BROWSER=1; dist/bin/mkcd -browser) into DEST, its staged
 # root; one line a file on stdout, its path below DEST, for stage-dist's dir.list:
 #   /$objtype/bin/servoshell, /$objtype/bin/webfs-rs   out/$objtype (./build.sh)
 #   /rc/bin/browser                                    plan9/browser.rc (browser(1))

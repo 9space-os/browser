@@ -20,7 +20,7 @@ t=$((dur + 1800))
 echo "soak: $d, $dur s, start $(date +%T)"
 st=0
 # QEMU_DEBUG (tests/guest.sh: a QMP socket and a second serial line): a second rc on that
-# line first, so that a frozen guest can be looked at (scripts/debug/qemu-ctl.py DIR ser)
+# line first, so that a frozen guest can be looked at (sys/src/build/host/debug/qemu-ctl.py DIR ser)
 pre=()
 [ -z "${QEMU_DEBUG:-}" ] || pre=("rc -i <'#t/eia1' >'#t/eia1' >[2=1] &")
 GUEST_TIMEOUT=$t CMDWAIT=$((dur + 1200)) "$TOP/tests/guest.sh" "${pre[@]}" "rc /tests/memsoak.rc $dur $per $smp $mode" \

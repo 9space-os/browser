@@ -11,7 +11,7 @@
 #   HOSTMEM (default 1G): venus' host-visible window (256M was too small for long pages)
 #   MEM (default 4096): the guest's memory in MB
 #   QEMU_DEBUG: more QEMU options, e.g. a QMP socket and a second serial line for
-#   scripts/debug/qemu-ctl.py (the tree's "Debugging a hung guest")
+#   sys/src/build/host/debug/qemu-ctl.py (the tree's "Debugging a hung guest")
 #   GUEST_TIMEOUT (default 5400): seconds for the whole guest (the toolchain's
 #   guest.sh: 600 without it, too short for realweb; the log only comes at the end)
 set -e

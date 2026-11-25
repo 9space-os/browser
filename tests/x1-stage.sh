@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 # tests/x1-stage.sh: the browser's test material into the X1's PXE root (the stability
-# session's: CLI_DIR/pxe/ufsroot, served by ufs; tree/scripts/hw/pxe.sh), in a directory
+# session's: CLI_DIR/pxe/ufsroot, served by ufs; tree/sys/src/build/host/hw/pxe.sh), in a directory
 # of its own, /tests/browser, never over the root's own files; and out of it again after
 # the run.
 #   tests/x1-stage.sh [-n] [ROOT]   copy: out/amd64's programs, the rc scripts, lists and
@@ -9,7 +9,7 @@
 #                                   md5 list (for the announcement); -n: only list
 #   tests/x1-stage.sh -r [ROOT]     remove ROOT/tests/browser (only if it is ours: the
 #                                   marker file .browser-tests)
-# ROOT: default CLI_DIR/pxe/ufsroot (paths.env; PXE_DIR/ufsroot as tree/scripts/hw's).
+# ROOT: default CLI_DIR/pxe/ufsroot (paths.env; PXE_DIR/ufsroot as tree/sys/src/build/host/hw's).
 # On the X1: rc /tests/browser/X.rc (tests/x1-run.sh), logs to /tests/browser/out/ (the
 # host reads them in ROOT).
 set -e

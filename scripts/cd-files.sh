@@ -9,6 +9,8 @@
 #   /sys/lib/browser/LICENSE.MPL-2.0                   Servo's LICENSE: the MPL's text
 #   /sys/lib/browser/SOURCES                           the MPL's source offer (section 3.2)
 #   /sys/lib/browser/md5sum.txt                        the programs' md5s
+#   /sys/lib/browser/resources/resource_protocol/*     servoshell's pages (servo:newtab, a
+#                                                      new tab's; servo:preferences, ...): Servo's
 # servoshot (the headless embedder) is a test tool: not on the CD (the tests stage it).
 # Refuses when a program is not built.
 set -e
@@ -72,3 +74,11 @@ EOF
 [ "$(grep -c '^    sha256 ' "$L/SOURCES")" = "$(awk '!/^#/ && NF' "$TOP/sources.txt" | wc -l)" ] ||
 	{ echo "cd-files: SOURCES lacks archives" >&2; exit 1; }
 for f in LICENSES.md LICENSE.MPL-2.0 SOURCES md5sum.txt; do echo "/sys/lib/browser/$f"; done
+# servoshell's resources (MPL-2.0, Servo's resources/resource_protocol): where its plan9
+# patch looks (ports/servoshell/resources/mod.rs)
+R=resources/resource_protocol
+mkdir -p "$L/$R"
+for f in "$TOP/servo/$R"/*; do
+	install -m 664 "$f" "$L/$R/$(basename "$f")"
+	echo "/sys/lib/browser/$R/$(basename "$f")"
+done

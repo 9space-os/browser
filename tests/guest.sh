@@ -37,10 +37,12 @@ ca=$(awk -F'\t' '$1 ~ /^cacert-.*\.pem$/ {print $1}' "$DIST/distfiles.list" | so
 mem=${MEM:-4096}
 export SMP=${SMP:-4} MEM=$mem CMDWAIT=${CMDWAIT:-6000} GUEST_TIMEOUT=${GUEST_TIMEOUT:-5400}
 export QEMU_EXTRA="-vga none -display egl-headless -device virtio-gpu-gl-pci,blob=true,venus=true,hostmem=${HOSTMEM:-1G} -object memory-backend-memfd,id=mem1,size=${mem}M,share=on -machine memory-backend=mem1 ${QEMU_DEBUG:-}"
-files=("$O/servoshot" "$O/servoshell" "$O/webfs-rs" "$TOP"/tests/*.rc "$TOP"/tests/*.list)
+# /tests/browser.rc: the CD's /rc/bin/browser (plan9/browser.rc); /tests/resources:
+# servoshell's (the CD's /sys/lib/browser/resources, cd-files.sh), for $servoresources
+files=("$O/servoshot" "$O/servoshell" "$O/webfs-rs" "$TOP"/tests/*.rc "$TOP"/tests/*.list "$TOP/plan9/browser.rc")
 [ -x "$O/ipcbench" ] && files+=("$O/ipcbench")	# ./build.sh ipcbench
 [ -x "$O/procdump" ] && files+=("$O/procdump")	# ./build.sh procdump (realweb's watchdog)
 # earlier builds kept for negative checks (programme.before): taken along when there
 for f in "$O"/*.before; do [ -x "$f" ] && files+=("$f"); done
 exec "$RUST_DIR/tests/guest.sh" -x "/sys/lib/tls/ca.pem=$DISTFILES/$ca" \
-	-d "/tests/pages=$TOP/tests/pages" "${files[@]}" -- "$@"
+	-d "/tests/pages=$TOP/tests/pages" -d "/tests/resources=$TOP/servo/resources" "${files[@]}" -- "$@"

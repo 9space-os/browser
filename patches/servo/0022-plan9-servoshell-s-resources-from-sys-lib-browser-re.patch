@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 26 Nov 2026 22:14:43 +0100
+Subject: [PATCH] plan9: servoshell's resources from /sys/lib/browser/resources
+ ($servoresources: another), not beside the executable
+
+A new tab loads servo:newtab from resources/resource_protocol; with none beside
+/$objtype/bin/servoshell it panicked (Can't find resources directory).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ports/servoshell/resources/mod.rs | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/ports/servoshell/resources/mod.rs b/ports/servoshell/resources/mod.rs
+index 24a00f32951bbfb1c5250c771c2b972d4ef0dc9b..3b30fa2f8d546c98d13a88e743c449b7fa70f3c7 100644
+--- a/ports/servoshell/resources/mod.rs
++++ b/ports/servoshell/resources/mod.rs
+@@ -23,6 +23,20 @@ fn resource_root_dir_path() -> PathBuf {
+         return PathBuf::from(path);
+     }
+ 
++    // Plan 9: the system's resources (the install CD's /sys/lib/browser/resources), as
++    // programs keep their data in /sys/lib; the executable's directories (/$objtype/bin)
++    // hold none. $servoresources names another (a test's copy).
++    #[cfg(target_os = "plan9")]
++    {
++        let path = env::var_os("servoresources")
++            .map(PathBuf::from)
++            .unwrap_or_else(|| PathBuf::from("/sys/lib/browser/resources"));
++        if path.is_dir() {
++            *dir = Some(path);
++            return dir.clone().unwrap();
++        }
++    }
++
+     // Try ./resources and ./Resources relative to the directory containing the
+     // canonicalized executable path, then each of its ancestors.
+     let mut path = env::current_exe().unwrap().canonicalize().unwrap();

@@ -20,6 +20,9 @@
 // - N/status ("200 OK") and N/headers (the response's headers as they came)
 //
 // usage: webfs-rs [-dD] [-A useragent] [-T timeout] [-m mtpt] [-s service]
+//   mounted on mtpt (default /mnt/web), and posted as /srv/service with -s; -s alone
+//   only posts: the caller mounts it in its own name space and removes the post, and
+//   the server ends with the last mount (/rc/bin/browser does that)
 
 mod ninep;
 
@@ -1001,6 +1004,7 @@ impl Fs {
 
 fn usage() -> ! {
     eprintln!("usage: webfs-rs [-dD] [-A useragent] [-T timeout] [-m mtpt] [-s service]");
+    eprintln!("  (-s alone: only posted; -m mtpt: mounted there too; neither: on /mnt/web)");
     std::process::exit(1);
 }
 
@@ -1008,7 +1012,7 @@ fn main() {
     let _ = ts(); // -d's clock starts here
     let mut agent = "Mozilla/5.0 (compatible; hjdicks)".to_string();
     let mut timeout = 10000u64;
-    let mut mtpt = "/mnt/web".to_string();
+    let mut mtpt: Option<String> = None;
     let mut service: Option<String> = None;
     let mut debug = false;
     let mut debug9p = false;
@@ -1028,7 +1032,7 @@ fn main() {
             }
             "-A" => agent = val(),
             "-T" => timeout = val().parse().unwrap_or(0),
-            "-m" => mtpt = val(),
+            "-m" => mtpt = Some(val()),
             "-s" => service = Some(val()),
             _ => usage(),
         }
@@ -1036,7 +1040,25 @@ fn main() {
     }
     let uid = std::fs::read_to_string("/dev/user").unwrap_or_else(|_| "none".into());
 
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio");
+    // -s alone: posted only, for a caller that mounts it in its own name space and keeps
+    // none of it in ours (the browser's /rc/bin/browser, as 9front's postmountsrv): the
+    // mount ends with its last user, so does this server. Else mounted (default /mnt/web)
+    // from here, in the caller's name space, which this server's procs share.
+    let mtpt = match (&mtpt, &service) {
+        (None, Some(_)) => None,
+        (None, None) => Some("/mnt/web".to_string()),
+        (Some(m), _) => Some(m.clone()),
+    };
+    // each thread a proc on Plan 9: a few workers (the 9P server and the transfers are
+    // tasks), and a few for blocking work (reqwest's name lookups, getaddrinfo), which
+    // end after a pause (tokio's keep-alive)
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(8)
+        .thread_keep_alive(Duration::from_secs(10))
+        .enable_all()
+        .build()
+        .expect("tokio");
     let (ours, theirs) = sys::pipe().unwrap_or_else(|e| {
         eprintln!("webfs-rs: pipe: {e}");
         std::process::exit(1)
@@ -1129,10 +1151,19 @@ fn main() {
             );
         });
     }
-    // mount from here, the caller's name space; the server answers the attach meanwhile
-    if let Err(e) = sys::mount(theirs, &mtpt, 0, "") {
-        eprintln!("webfs-rs: mount {mtpt}: {e}");
-        std::process::exit(1);
+    // mount from here, the caller's name space; the server answers the attach meanwhile.
+    // Posted only: our end of it goes, the post and its mounts hold the pipe
+    match mtpt {
+        Some(m) => {
+            if let Err(e) = sys::mount(theirs, &m, 0, "") {
+                eprintln!("webfs-rs: mount {m}: {e}");
+                std::process::exit(1);
+            }
+        }
+        None => drop(theirs),
     }
     let _ = rt.block_on(server);
+    // the 9P line closed (the last mount gone): the program ends, every thread with it
+    // (std's exit on Plan 9 kills the procs of the other threads; tokio's would stay)
+    std::process::exit(0);
 }

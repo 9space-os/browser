@@ -9,23 +9,30 @@ rfork ne
 fn usage { echo 'usage: browser [URL]' >[1=2]; exit usage }
 if(~ $1 -*) usage
 if(! ~ $#* 0 1) usage
+# webfs-rs in a name space of its own, only posted; mounted here and its post removed:
+# the mount is this name space's alone (servoshell's and this script's), and webfs-rs
+# ends with it, however the browser ends (its window deleted too), as 9front's webfs
+# (postmountsrv)
+srv=browser.$pid
 unmount /mnt/web >[2]/dev/null
-webfs-rs -m /mnt/web >[2]/tmp/browser.webfs.log &
-webpid=$apid
-for(i in 1 2 3 4 5 6 7 8 9 10){
-	if(! test -e /mnt/web/clone) sleep 0.5
+# rfork in the background process itself, then exec: no rc stays behind (an @{} under
+# it would leave its parent waiting, in this name space with the mount: webfs-rs then
+# never sees its end)
+{rfork n; exec webfs-rs -s $srv} >[2]/tmp/browser.webfs.log &
+# its post within 10 s (a program read over a slow file server takes its time)
+for(i in `{seq 20}){
+	if(! test -e /srv/$srv) sleep 0.5
 }
-if(! test -e /mnt/web/clone){
-	echo 'browser: webfs-rs did not mount /mnt/web:' >[1=2]
+if(! test -e /srv/$srv || ! mount -c /srv/$srv /mnt/web){
+	echo 'browser: webfs-rs did not start:' >[1=2]
 	cat /tmp/browser.webfs.log >[1=2]
+	rm -f /srv/$srv
 	exit 'no webfs-rs'
 }
+rm /srv/$srv
 # servoshell's settings in $home/lib/servo; a home it cannot write (the live CD's) gets
 # /tmp/servo, for this session only (servoshell stops when it cannot make its directory)
 cfg=()
 if(! test -d $home/lib/servo && ! mkdir -p $home/lib/servo >[2]/dev/null)
 	cfg=(--config-dir /tmp/servo)
-servoshell $cfg $*
-st=$status
-echo kill >/proc/$webpid/note >[2]/dev/null
-exit $st
+exec servoshell $cfg $*

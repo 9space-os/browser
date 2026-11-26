@@ -1,0 +1,29 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/webfsstart.rc: how webfs-rs starts posted only (-s, in a name space of its own,
+# as /rc/bin/browser starts it): when /srv/NAME appears, its procs meanwhile, then that
+# mounting the post and dropping it ends webfs-rs (with all its procs).
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+net
+srv=wfstart.$pid
+{rfork n; exec $tests/webfs-rs -s $srv} >[2]/tmp/wfstart.log &
+# rc has no break: the loop's turns after the post say nothing
+for(i in `{seq 30}){
+	if(! test -e /srv/$srv){
+		echo t$i procs `{ps | grep -c webfs-rs} `{ps | awk '$NF == "webfs-rs" { print $6 }'}
+		sleep 1
+	}
+}
+echo posted procs `{ps | grep -c webfs-rs}
+echo '== log'; cat /tmp/wfstart.log
+if(! test -e /srv/$srv){ echo webfsstart: no post; exit 'no post' }
+@{
+	rfork n
+	mount -c /srv/$srv /mnt/web && rm /srv/$srv && ls /mnt/web && cat /mnt/web/clone && echo mounted
+}
+sleep 5
+n=`{ps | grep -c webfs-rs}
+if(~ $n 0) echo ok webfs-rs ended with its last mount
+if not { echo FAIL webfs-rs: $n procs 5 s after its last mount went; ps | grep webfs-rs }

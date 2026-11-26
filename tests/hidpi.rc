@@ -1,0 +1,128 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/hidpi.rc: servoshell in wsys at a scale above 1 (wsys -S SCALE, default 2):
+# its window fits the screen, it can be moved by its title bar (the mouse through
+# /dev/mousein) and lives on, a second tab opens (Ctrl-T) and shows a page, and
+# webfs-rs' processes: how many while a page loads, after a pause, and that none is
+# left once servoshell is gone (closed by its window's delete, as a user does).
+# Output: "ok name" / "FAIL name: detail", then "hidpi: N ok, M failed".
+# usage: hidpi.rc [SCALE [-g|-p]]
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+scale=$1
+if(~ $scale '') scale=2
+# wsys composes on the GPU (-g, the desktop's way) or the processor (-p): $2, default -g
+compose=$2
+if(~ $compose '') compose=-g
+nok=0
+nfail=0
+fn ok { echo ok $*; nok=`{echo $nok + 1 | hoc} }
+fn fail { echo FAIL $*; nfail=`{echo $nfail + 1 | hoc} }
+gpu
+bind -a '#i' /dev
+bind -a '#m' /dev
+net
+cat > /tmp/hidpiwin.rc <<'!'
+#!/bin/rc
+. $tests/lib.rc
+# a mouse message; a press, the moves and the release go through one open of
+# /dev/mousein (the kernel keeps the buttons per open: a release on a new open is none)
+fn m { echo A $1 $2 $3; sleep 0.05 }
+# a line on the kernel's console too (the guest's serial line: seen when a hang stops the run)
+fn say { echo $* ; echo $* >'#c/cons' }
+# the processes of webfs-rs: its own and those sharing its memory (its threads:
+# the same text as the program, all named webfs-rs)
+# a window's wctl: one read (wsys answers the first at once, a second only on a change)
+fn wctl { dd -if $1/wctl -bs 128 -count 1 >[2]/dev/null }
+fn webprocs { ps | awk '$NF == "webfs-rs"' | wc -l }
+# the window of servoshell: the newest one (the window(1) it runs in; the
+# windows' labels said on stderr for the log)
+fn shellwin {
+	for(d in /mnt/wsys/[0-9]*) echo label: $d `{cat $d/label} >[1=2]
+	ls -d /mnt/wsys/[0-9]* | tail -1
+}
+# the drag on a plain rc window first: does the scripted mouse move a window at all
+window -r 100 100 500 400 rc
+sleep 3
+for(d in /mnt/wsys/[0-9]*) say label: $d `{cat $d/label}
+rw=`{ls -d /mnt/wsys/[0-9]* | tail -1}
+r=`{wctl $rw}
+say rcwin: $r
+x=`{echo $r(1) + 100 | hoc}; y=`{echo $r(2) + 20 | hoc}
+{
+	m $x $y 0; m $x $y 1
+	for(i in 1 2 3 4 5 6 7 8 9 10) m `{echo $x + 10 '*' $i | hoc} `{echo $y + 10 '*' $i | hoc} 1
+	m `{echo $x + 100 | hoc} `{echo $y + 100 | hoc} 0
+} >/dev/mousein
+sleep 2
+say rcwin-moved: `{wctl $rw}
+echo delete > $rw/wctl
+sleep 1
+say screen: `{read -c 60 /mnt/wsys/screen}
+# as a user starts it: /rc/bin/browser (tests/browser.rc), its programs and resources
+# from /tests
+window 'rc -c ''bind -b $tests /bin; servoresources=$tests/resources rc $tests/browser.rc file://$tests/pages/input.html >/tmp/shell.log >[2=1]; echo servoshell: exit $status >>/tmp/shell.log'''
+sleep 30
+w=`{shellwin}
+say window: $w
+if(! ~ $w '') say rect: `{wctl $w}
+say webprocs: loading `{webprocs}
+sleep 20
+say webprocs: idle `{webprocs}
+# the title bar: 20 pixels below the frame's top (the border 8 at scale 2), 200 from its left; dragged 150, 100
+if(! ~ $w ''){
+	r=`{wctl $w}
+	x=`{echo $r(1) + 200 | hoc}
+	y=`{echo $r(2) + 20 | hoc}
+	x2=`{echo $x + 150 | hoc}
+	y2=`{echo $y + 100 | hoc}
+	say drag: from $x $y
+	{
+		m $x $y 0; m $x $y 1
+		for(i in 1 2 3 4 5 6 7 8 9 10){
+			m `{echo $x + 15 '*' $i | hoc} `{echo $y + 10 '*' $i | hoc} 1
+		}
+		m $x2 $y2 0
+	} >/dev/mousein
+	say drag: released at $x2 $y2
+	sleep 5
+	say moved: `{wctl $w}
+}
+say alive: `{ps | awk '$NF == "servoshell"' | wc -l}
+# a second tab with a page
+ctl t
+sleep 2
+go file://$tests/pages/input.html
+sleep 15
+dd -if /mnt/wsys/screen -of /tmp/hidpi.img -bs 65536 >[2]/dev/null
+say tabs: `{grep -c 'input: loaded size' /tmp/shell.log}
+# closed as a user closes it: wsys' delete of its window
+if(! ~ $w '') echo delete > $w/wctl
+sleep 10
+say alive-after: `{ps | awk '$NF == "servoshell"' | wc -l}
+say webprocs: after `{webprocs}
+# who still has webfs-rs' pipe: the pipes webfs-rs has open (their qids, /proc/N/fd),
+# and every other proc with one of them open; the post too
+say srv: `{ls /srv | grep browser}
+wp=`{ps | awk '$NF == "webfs-rs" {print $2}'}
+qids=()
+for(p in $wp) qids=($qids `{grep '\|' /proc/$p/fd | sed 's/.*\((0x)?([0-9a-f]+) .*/\2/' })
+qids=`{echo $qids | tr ' ' '\012' | sort -u}
+say pipes: $qids
+for(p in `{ls -p /proc | grep '^[0-9]+$'}){
+	if(! ~ $p $wp) for(q in $qids){
+		if(grep -s '\|.*\('^$q /proc/$p/fd >[2]/dev/null) say pipefd: $p `{awk '{print $1}' /proc/$p/status >[2]/dev/null} $q
+	}
+}
+!
+chmod +x /tmp/hidpiwin.rc
+WSYSDEBUG=wctl,mouse wsys $compose -x -S $scale -t /lib/theme/9space -i /tmp/hidpiwin.rc >/tmp/wsys.log >[2]/tmp/wsys.err
+echo '== the run'
+grep '^(screen|window|label|rect|webprocs|drag|moved|alive|tabs|alive-after|srv|pipes|pipefd|rcwin|rcwin-moved):' /tmp/wsys.log
+echo '== wsys stderr (without mouse lines)'; grep -v '^wsys: mouse' /tmp/wsys.err | sed 40q
+echo '== wsys mouse lines'; grep -c '^wsys: mouse' /tmp/wsys.err; grep '^wsys: mouse' /tmp/wsys.err | sed 40q
+echo '== wsys log'; grep -v '^(screen|window|label|rect|webprocs|drag|moved|alive|tabs|alive-after|srv|pipes|pipefd|rcwin|rcwin-moved):' /tmp/wsys.log | sed 40q
+echo '== servoshell log (without frame stats)'; grep -v '^wsi plan9 [0-9]' /tmp/shell.log | sed 60q
+echo '== webfs-rs log'; cat /tmp/browser.webfs.log
+echo '== webfs-rs after wsys'; ps | grep webfs-rs

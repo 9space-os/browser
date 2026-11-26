@@ -600,3 +600,33 @@ Candidates: servoshell's session history (each address-bar load is a new entry, 
 document kept: bfcache) or a per-load leak (ours: mozjs' GC without mmap, ipc-channel
 in-process, webfs net; or Servo's). Next: the same sequence on the Linux host with the same
 nightly; then history's length (a pref, or back/forward cache off) on plan9.
+
+### HiDPI, tabs and webfs-rs' processes (2026-11-26)
+
+The user's report: at a scale above 1 servoshell's window is bigger than the desktop and
+cannot be moved (it crashed on the X1), several tabs do not work, webfs-rs makes many
+processes. tests/hidpi.rc (wsys -S 2, -g or -p, the 9space theme: classic has no title
+bar), on the instance ~/9space-2 with venus; tests/webfsstart.rc.
+- The size: servoshell asks for 1024x740 logical, at 2 `resize -dx 2064 -dy 1535`; wsys
+  only moved a window too big onto its monitor's work area. Now it fits it in (the
+  tree's wsys, wctl resize -dx/-dy: fitin), as a window manager on X11/Wayland does:
+  1280x800 on a 1280x800 screen. The old wsys gave 2064x1535.
+- Moving: by its title bar the window moves with the old and the new wsys, servoshell
+  lives on (QEMU, venus, -g and -p); the crash on the X1 not reproduced in QEMU: open.
+- Tabs: a new tab loads servo:newtab from servoshell's resources (resource_protocol),
+  looked for beside the executable: none, so it panicked ("Can't find resources
+  directory"). servo 0022: on plan9 /sys/lib/browser/resources ($servoresources:
+  another); scripts/cd-files.sh installs them there. Ctrl-T then loads a page (tabs 2).
+- webfs-rs' processes: tokio's defaults (a worker a CPU, up to 512 blocking threads:
+  reqwest's getaddrinfo) and no end: it mounted itself in its caller's name space, which
+  its own procs share, so the mount never went, and /rc/bin/browser's kill note reached
+  only the main proc. Now 2 workers and 8 blocking threads (10 s keep-alive); `-s`
+  alone only posts; browser.rc starts it in a name space of its own (`{rfork n; exec
+  webfs-rs -s ...} &`: an @{} under the & left an rc waiting in browser.rc's name space,
+  with the mount: webfs-rs never saw its end), mounts the post and removes it; at the 9P
+  line's end webfs-rs exits (std's exit kills the other threads' procs). Measured: 4
+  procs while loading, 0 once servoshell's window is deleted.
+- Test traps found: one open of /dev/mousein for a whole drag (the kernel keeps the
+  buttons per open); a window's wctl read once (dd -count 1: a second read waits for a
+  change); `ls -p /proc`; an instance update without -dev lacks /sys/lib/tls/ca.pem
+  (servoshell's ResourceManager panics without CA roots).

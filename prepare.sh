@@ -57,13 +57,19 @@ for r in $REPOS; do
 	[ -d $r ] || { echo "prepare: no $r/ (./fetch.sh)" >&2; exit 1; }
 	[ -z "$(git -C $r status --porcelain --untracked-files=no)" ] ||
 		{ echo "prepare: $r/ has uncommitted changes" >&2; exit 1; }
-	if git -C $r rev-parse -q --verify plan9 > /dev/null && [ "$1" != -f ]; then
-		n=$(git -C $r rev-list --count pristine..plan9)
-		[ "$n" = "$(ls patches/$r/*.patch | wc -l)" ] ||
-			{ echo "prepare: $r's plan9 has $n commits, patches/$r another number (prepare.sh diff, or -f)" >&2; exit 1; }
+	# plan9 as the last prepare made it (refs/9space/applied), or every commit of it
+	# in the series (an older series, before a pull brought new patches): no work of
+	# its own there, so the series replaces it; else stop (diff first, or -f)
+	if git -C $r rev-parse -q --verify plan9 > /dev/null && [ "$1" != -f ] &&
+	   [ "$(git -C $r rev-parse plan9)" != "$(git -C $r rev-parse -q --verify refs/9space/applied)" ]; then
+		have=$(git -C $r log -p --reverse pristine..plan9 | git patch-id --stable | awk '{print $1}' | sort -u)
+		want=$(cat patches/$r/*.patch | git patch-id --stable | awk '{print $1}' | sort -u)
+		[ -z "$(comm -23 <(echo "$have") <(echo "$want"))" ] ||
+			{ echo "prepare: $r's plan9 has commits the series lacks (prepare.sh diff, or -f)" >&2; exit 1; }
 	fi
 	git -C $r checkout -q -B plan9 pristine
 	git -C $r "${id[@]}" am -q --committer-date-is-author-date "$TOP"/patches/$r/*.patch
+	git -C $r update-ref refs/9space/applied plan9
 	echo "prepare: $r/ plan9 = pristine + $(git -C $r rev-list --count pristine..plan9) patches"
 done
 

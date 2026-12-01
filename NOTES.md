@@ -748,3 +748,13 @@ in old run 1 at heise-5 (eaf2ccdc, after "process exceeds 700 file descriptors")
 console output for an hour, QEMU idle, and realweb.rc's 150 s watchdog never fired, so
 the guest's rc loop itself stood still (its `test -e /proc/$job/status` or sleep); ^T^Tp
 on the serial line was echoed only. Not seen again in 240 loads; open.
+
+### HarfBuzz against harfrust (2026-12-01)
+
+9a0be310 shaped with HarfBuzz (shapers/harfbuzz.rs, hb_* in the binary), the new build
+with harfrust. servoshot built once with servo's "harfbuzz" feature instead
+(5a4b704d3e6d215f7de309a2b0d61f9d; harfbuzz-sys 0.8.0 bundled builds for plan9 as it
+is), A/B against b84693b4 (CACHE/browser/runs/harfbuzz-20261201): 240/240 Complete, no
+watchdog. Runs 2-3: HarfBuzz 2.96 s (sd 1.04, n=80), harfrust 3.03 s (sd 1.05, n=80).
+The shaper is not the gap; harfrust stays. Next: the toolchain (the old nightly rebuilt
+with today's, CACHE/bold).

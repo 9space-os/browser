@@ -758,3 +758,25 @@ is), A/B against b84693b4 (CACHE/browser/runs/harfbuzz-20261201): 240/240 Comple
 watchdog. Runs 2-3: HarfBuzz 2.96 s (sd 1.04, n=80), harfrust 3.03 s (sd 1.05, n=80).
 The shaper is not the gap; harfrust stays. Next: the toolchain (the old nightly rebuilt
 with today's, CACHE/bold).
+
+### The cause: Mesa's shader cache, not the toolchain or Servo (2026-12-01/02)
+
+Three arms in one guest (CACHE/browser/runs/toolchain-20261201e, 6 GB, the order rotated
+per run, 360/360 Complete, no watchdog): 9a0be310 (nightly 2026-11-19 as built on
+2026-11-21) 1.76 s (sd 0.93, n=120); the same sources rebuilt today (7a9e289f, CACHE/bold:
+a worktree of 0ca9b08, the old archives and distfiles.list, the toolchain's cargo-plan9.toml
+without url 2.5.9's line) 3.57 s (sd 1.49); the new b84693b4 3.00 s (sd 1.17). So not
+the nightly (the new one is faster than the old on the same base). The binaries' Rust
+code is nearly the same (20.36 M instructions each, the same calls to memcpy and
+__emutls_get_address; memcpy, memmove, malloc, free identical): the difference is in what
+the build links from the tree, changed since 2026-11-21. The phases: "rendering context"
+0.04 s -> 0.38 s, HeadParsed 0.71 -> 1.33-1.59 s.
+
+The tree's Mesa has its shader cache on since 2026-11-27 (785c8a0a1, patches 0048/0049:
+$home/lib/mesa, the database kind). The new build with and without it
+(MESA_SHADER_CACHE_DISABLE=true), interleaved (CACHE/browser/runs/shadercache-20261201,
+240/240): without 1.77 s (sd 0.83, n=80, runs 2-3), with 3.23 s (sd 1.62): the whole gap.
+The cache stored nothing: its 50 parts' mesa_cache.db and .idx stayed 20 bytes (headers
+only) in the guest's $home (/usr/glenda/lib/mesa on the host's ufs over 9P), beside a
+2 MB "index" and "marker". So every process pays for a cache that never hits. The
+"rendering context" step stays 0.34 s either way (another, smaller cost; open).

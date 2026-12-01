@@ -10,10 +10,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 5 insertions(+), 5 deletions(-)
 
 diff --git a/components/fonts/font.rs b/components/fonts/font.rs
-index da6d2d0807beaf1e68a6dc8b3bdd18d8f3675f38..11eaf0b43fe12634517247dd7081442a828fd1ff 100644
+index 531437f72fdeab260c81f9f02c68f2eb5b4f8b41..2e32f6af41cb9f0354bd85ad604dc4bf36b14038 100644
 --- a/components/fonts/font.rs
 +++ b/components/fonts/font.rs
-@@ -1138,7 +1138,7 @@ pub struct FontBaseline {
+@@ -1078,7 +1078,7 @@ pub struct FontBaseline {
  /// let mapped_weight = apply_font_config_to_style_mapping(&mapping, weight as f64);
  /// ```
  #[cfg(all(
@@ -23,7 +23,7 @@ index da6d2d0807beaf1e68a6dc8b3bdd18d8f3675f38..11eaf0b43fe12634517247dd7081442a
  ))]
  pub(crate) fn map_platform_values_to_style_values(mapping: &[(f64, f64)], value: f64) -> f64 {
 diff --git a/components/fonts/platform/mod.rs b/components/fonts/platform/mod.rs
-index c704f8460276f82c6526b6f168960fa45a28c23a..411b546edfc0b76683ab3e69c3acec65396fd65c 100644
+index fdbbe4ca284429853a2930956fed8600aa80dea3..579abc4a87d0f5285682d63567be10143ae2677d 100644
 --- a/components/fonts/platform/mod.rs
 +++ b/components/fonts/platform/mod.rs
 @@ -3,20 +3,20 @@
@@ -50,7 +50,7 @@ index c704f8460276f82c6526b6f168960fa45a28c23a..411b546edfc0b76683ab3e69c3acec65
      not(target_os = "android"),
      not(target_env = "ohos")
  ))]
-@@ -45,7 +45,7 @@ mod windows {
+@@ -44,7 +44,7 @@ mod windows {
  }
  
  #[cfg(all(

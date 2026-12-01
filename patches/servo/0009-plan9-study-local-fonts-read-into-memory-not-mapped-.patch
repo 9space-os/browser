@@ -6,13 +6,13 @@ Subject: [PATCH] plan9 study: local fonts read into memory, not mapped
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- components/fonts/platform/freetype/font.rs         | 11 ++++++++++-
- .../fonts/platform/freetype/freetype_face.rs       | 12 ++++++++++--
- components/shared/fonts/font_identifier.rs         | 14 ++++++++++++++
- 3 files changed, 34 insertions(+), 3 deletions(-)
+ components/fonts/platform/freetype/font.rs    | 24 ++++++++++++++-----
+ .../fonts/platform/freetype/freetype_face.rs  |  3 +++
+ components/shared/fonts/font_identifier.rs    | 14 +++++++++++
+ 3 files changed, 35 insertions(+), 6 deletions(-)
 
 diff --git a/components/fonts/platform/freetype/font.rs b/components/fonts/platform/freetype/font.rs
-index ad45955004caa337b8026cc1bf9c5f059f308bbb..2ead74c943b2fb112103aad5270e03a168a4609d 100644
+index 5900b80b68dbcb26b5669dc4be00ad6c529ba3f9..f714629ba9c5d97006a374e51b7956ddead8e87e 100644
 --- a/components/fonts/platform/freetype/font.rs
 +++ b/components/fonts/platform/freetype/font.rs
 @@ -2,6 +2,7 @@
@@ -21,17 +21,17 @@ index ad45955004caa337b8026cc1bf9c5f059f308bbb..2ead74c943b2fb112103aad5270e03a1
  
 +#[cfg(not(target_os = "plan9"))]
  use std::fs::File;
+ use std::sync::Arc;
  
- use app_units::Au;
 @@ -13,6 +14,7 @@ use freetype_sys::{
-     FT_ULong, FT_Vector,
+     FT_Load_Glyph, FT_Size_Metrics, FT_SizeRec, FT_UInt, FT_ULong,
  };
  use log::debug;
 +#[cfg(not(target_os = "plan9"))]
  use memmap2::Mmap;
  use parking_lot::ReentrantMutex;
- use read_fonts::types::Tag;
-@@ -102,12 +104,19 @@ impl PlatformFontMethods for PlatformFont {
+ use read_fonts::TableProvider;
+@@ -97,19 +99,29 @@ impl PlatformFontMethods for PlatformFont {
      ) -> Result<PlatformFont, &'static str> {
          let library = FreeTypeLibraryHandle::get().lock();
  
@@ -42,58 +42,57 @@ index ad45955004caa337b8026cc1bf9c5f059f308bbb..2ead74c943b2fb112103aad5270e03a1
          else {
              return Err("Could not memory map font");
          };
-+        // 9space (Plan 9): read, not mapped (see LocalFontBytes)
++        #[cfg(not(target_os = "plan9"))]
++        let (backing_store, font_data) = (
++            FontBackingStore::Local(memory_mapped_font_data.clone()),
++            FontData::MemoryMapped(memory_mapped_font_data),
++        );
++        // 9space (Plan 9): no file mappings (memmap2 has only its stub there, which
++        // always fails: the fonts were silently missing); the file read into memory
 +        #[cfg(target_os = "plan9")]
-+        let Ok(memory_mapped_font_data) = std::fs::read(&*font_identifier.path).map(Arc::new)
-+        else {
++        let Ok(font_data) = std::fs::read(&*font_identifier.path).map(FontData::from_vec) else {
 +            return Err("Could not read font");
 +        };
++        #[cfg(target_os = "plan9")]
++        let backing_store = FontBackingStore::Web(font_data.clone());
  
          let face_index = font_identifier.face_index_for_freetype();
-         let face = FreeTypeFace::new_from_memory(
-@@ -423,7 +432,7 @@ impl PlatformFont {
- #[derive(Clone)]
- enum FreeTypeFaceTableProviderData {
-     Web(FontData),
--    Local(Arc<Mmap>, u32),
-+    Local(Arc<crate::platform::freetype::freetype_face::LocalFontBytes>, u32),
- }
+-        let face = FreeTypeFace::new_from_memory(
+-            &library,
+-            FontBackingStore::Local(memory_mapped_font_data.clone()),
+-            face_index,
+-        )?;
++        let face = FreeTypeFace::new_from_memory(&library, backing_store, face_index)?;
  
- impl FreeTypeFaceTableProviderData {
+         let (requested_face_size, actual_face_size) = match requested_size {
+             Some(requested_size) => (requested_size, face.set_size(requested_size)?),
+@@ -123,7 +135,7 @@ impl PlatformFontMethods for PlatformFont {
+             variations: vec![],
+             synthetic_bold: false,
+             data_and_index: FontDataAndIndex {
+-                data: FontData::MemoryMapped(memory_mapped_font_data),
++                data: font_data,
+                 index: font_identifier.index(),
+             },
+         })
 diff --git a/components/fonts/platform/freetype/freetype_face.rs b/components/fonts/platform/freetype/freetype_face.rs
-index 34ab8d42d10a004873a0d313298c7a1ecf513480..a70711a541158366658c01fa730f53f0ce656606 100644
+index 012add8471d51d0690cd985aad8db6afcc93b9c3..7d113207ec33b8d7f7420aecfba33c55ff1bff95 100644
 --- a/components/fonts/platform/freetype/freetype_face.rs
 +++ b/components/fonts/platform/freetype/freetype_face.rs
-@@ -15,8 +15,16 @@ use freetype_sys::{
-     FT_LOAD_TARGET_MONO, FT_LOAD_TARGET_NORMAL, FT_Long, FT_MM_Var, FT_New_Memory_Face, FT_Pos,
-     FT_Select_Size, FT_Set_Char_Size, FT_Set_Var_Design_Coordinates, FTErrorMethods,
- };
-+#[cfg(not(target_os = "plan9"))]
- use memmap2::Mmap;
- use servo_arc::Arc;
-+
-+/// The bytes of a local (system) font: memory-mapped, or on 9space (Plan 9) read into
-+/// memory (no file mappings there: memmap2 has only its stub, which always fails)
-+#[cfg(not(target_os = "plan9"))]
-+pub(crate) type LocalFontBytes = Mmap;
-+#[cfg(target_os = "plan9")]
-+pub(crate) type LocalFontBytes = Vec<u8>;
- use webrender_api::{FontHinting, FontVariation};
- 
- use crate::platform::freetype::library_handle::FreeTypeLibraryHandle;
-@@ -61,8 +69,8 @@ pub(crate) struct FreeTypeFace {
- 
- pub(crate) enum FontBackingStore {
-     Web(FontData),
--    /// Memory-mapped file of a system font.
--    Local(Arc<Mmap>),
-+    /// Memory-mapped file of a system font (read into memory on Plan 9).
-+    Local(Arc<LocalFontBytes>),
+@@ -60,8 +60,11 @@ pub(crate) struct FreeTypeFace {
  }
  
- impl AsRef<[u8]> for FontBackingStore {
+ pub(crate) enum FontBackingStore {
++    /// Font data in memory: a web font (on 9space, Plan 9, system fonts too: read,
++    /// not mapped).
+     Web(FontData),
+     /// Memory-mapped file of a system font.
++    #[cfg_attr(target_os = "plan9", expect(dead_code))]
+     Local(Arc<Mmap>),
+ }
+ 
 diff --git a/components/shared/fonts/font_identifier.rs b/components/shared/fonts/font_identifier.rs
-index 438def57dd20f5d59dcf45975e4c907a692072de..c8087e454392d467ed59c0bbd6762541b3089f6d 100644
+index 28a1b8dd31b01547fb06f724a6212f499bbeb0eb..fbc247f84e1ec477d133548eebd9ec2c010e7d5d 100644
 --- a/components/shared/fonts/font_identifier.rs
 +++ b/components/shared/fonts/font_identifier.rs
 @@ -26,10 +26,12 @@ impl FontIdentifier {
@@ -127,7 +126,7 @@ index 438def57dd20f5d59dcf45975e4c907a692072de..c8087e454392d467ed59c0bbd6762541
 +        pub fn font_data_and_index(&self) -> Option<FontDataAndIndex> {
 +            let bytes = std::fs::read(Path::new(&*self.path)).ok()?;
 +            Some(FontDataAndIndex {
-+                data: FontData::from_bytes(&bytes),
++                data: FontData::from_vec(bytes),
 +                index: self.face_index as u32,
 +            })
 +        }

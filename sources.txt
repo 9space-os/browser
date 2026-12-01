@@ -3,11 +3,11 @@
 # distribution's distfiles.list.  Moving to another Servo nightly is a deliberate
 # step (NOTES.md "Moving to a newer nightly"), never automatic.
 # name	upstream	commit	commit date (the pristine commit's date)
-# servo: the commit of the Servo nightly 2026-11-19 (servo/servo-nightly-builds:
-# "Nightly build based on servo/servo@9f8bb566a78a...")
-servo	servo/servo	9f8bb566a78aa22f8fba9500f4eaff1de2324edc	2026-11-19T14:36:15Z
-# mozjs: the tag mozjs-sys-v153.7.0-0 (mozjs 0.27.0, mozjs_sys 153.7.0-0: what that
+# servo: the commit of the Servo nightly 2026-11-29 (servo/servo-nightly-builds:
+# "Nightly build based on servo/servo@cd363d44e707...")
+servo	servo/servo	cd363d44e7071b64e666e1fedecb4fc9336dadcf	2026-11-29T19:17:26Z
+# mozjs: the tag mozjs-sys-v153.8.0-0 (mozjs 0.28.0, mozjs_sys 153.8.0-0: what that
 # commit's Cargo.lock locks from crates.io)
-mozjs	servo/mozjs	98b5cfe02dbe00f347aa85fe0cc6bb66791f6342	2026-11-14T11:55:42+01:00
+mozjs	servo/mozjs	a60148537b7e5726722918e1a2769578dd0e84b4	2026-11-25T08:22:56Z
 # stylo: the git rev that commit's Cargo.toml names (stylo 0.24.0 and its siblings)
-stylo	servo/stylo	53f67a4d1486efcd742ec3a700fa3f89f45fec7a	2026-11-16T11:18:43Z
+stylo	servo/stylo	f1e7c6bb3cf4c4e68ce7f374a894057bb8f2f95a	2026-11-27T23:36:56Z

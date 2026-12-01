@@ -14,17 +14,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  5 files changed, 17 insertions(+), 6 deletions(-)
 
 diff --git a/components/fonts/Cargo.toml b/components/fonts/Cargo.toml
-index cea525192eb0eb9066ebe9fc75a11bd865466b22..98c631e4f9458d1f23c9eaeab63c6d19bbc953f4 100644
+index 0b237bb1cfa3289a926d7a2a7714565331cf63f4..bc5dbd694cccdfc3861413716a6741f74fd30c68 100644
 --- a/components/fonts/Cargo.toml
 +++ b/components/fonts/Cargo.toml
-@@ -76,12 +76,12 @@ objc2-core-foundation = { workspace = true }
+@@ -79,12 +79,12 @@ objc2-core-foundation = { workspace = true }
  objc2-core-graphics = { workspace = true }
  objc2-core-text = { workspace = true }
  
 -[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))'.dependencies]
 +[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "plan9"))'.dependencies]
  freetype-sys = { workspace = true }
- harfbuzz-sys = { workspace = true, features = ["freetype"] }
+ harfbuzz-sys = { workspace = true, optional = true, features = ["freetype"] }
  servo-allocator = { workspace = true }
  
 -[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
@@ -33,7 +33,7 @@ index cea525192eb0eb9066ebe9fc75a11bd865466b22..98c631e4f9458d1f23c9eaeab63c6d19
  
  [target.'cfg(target_os = "android")'.dependencies]
 diff --git a/components/fonts/platform/mod.rs b/components/fonts/platform/mod.rs
-index b35e0f0590642e999f1a3558921fe681a8f20294..c704f8460276f82c6526b6f168960fa45a28c23a 100644
+index 86567f6bb4084163e5cbfc17ee187612a1252b20..fdbbe4ca284429853a2930956fed8600aa80dea3 100644
 --- a/components/fonts/platform/mod.rs
 +++ b/components/fonts/platform/mod.rs
 @@ -21,14 +21,14 @@ use unicode_script::Script;
@@ -44,7 +44,7 @@ index b35e0f0590642e999f1a3558921fe681a8f20294..c704f8460276f82c6526b6f168960fa4
 +#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "plan9"))]
  pub use crate::platform::freetype::{font, font_list};
  #[cfg(target_os = "macos")]
- pub use crate::platform::macos::{core_text_font_cache, font, font_list};
+ pub use crate::platform::macos::{font, font_list};
  #[cfg(target_os = "windows")]
  pub use crate::platform::windows::{font, font_list};
  
@@ -89,7 +89,7 @@ index a8a2fd2cec57dab81c0b8abda631bbd643b92982..43727203e7e5852a5d49b2eff637af5d
  mod platform {
      use std::sync::LazyLock;
 diff --git a/components/shared/fonts/font_identifier.rs b/components/shared/fonts/font_identifier.rs
-index 87f92656aaa37605d06bfdcb690a0843c5aa0f13..438def57dd20f5d59dcf45975e4c907a692072de 100644
+index b9dab8c663f14ba0e51dbb8c54425e0b21f5c212..28a1b8dd31b01547fb06f724a6212f499bbeb0eb 100644
 --- a/components/shared/fonts/font_identifier.rs
 +++ b/components/shared/fonts/font_identifier.rs
 @@ -24,7 +24,7 @@ impl FontIdentifier {

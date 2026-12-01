@@ -16,7 +16,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 12 insertions(+), 2 deletions(-)
 
 diff --git a/mozjs-sys/build.rs b/mozjs-sys/build.rs
-index af9176a78a9c9f84d174c3815163edd9812c9de1..d746a28fc9d81fa679b7c7218b2811e1d9242a45 100644
+index 6a28b9ba49196f56afbb453c887c266a7ca7f047..761d7cfbd9b728de8ba9a58b04d24da67c3a2b24 100644
 --- a/mozjs-sys/build.rs
 +++ b/mozjs-sys/build.rs
 @@ -991,7 +991,8 @@ impl BuildTarget {

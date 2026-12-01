@@ -20,6 +20,9 @@ TOP=$(cd -P "$(dirname "$0")" && pwd -P)
 cd "$TOP"
 [ -f cargo-vendored.toml ] && [ -d "$CACHE/browser/vendor" ] || { echo "build: ./fetch.sh first" >&2; exit 1; }
 pkgs=${*:-servoshot servoshell webfs-rs}
+# a crate the toolchain patches for plan9 but the lock takes unpatched (another version):
+# a build that fails late, or runs wrong (NOTES.md, 2026-12-01)
+python3 -I scripts/lockcheck.py servo/Cargo.lock webfs-rs/Cargo.lock || exit 1
 
 export objtype=amd64 T=x86_64-unknown-plan9 X=x86_64-pc-plan9
 export PLAN9=$TREE
@@ -72,9 +75,10 @@ mkdir -p out/$objtype logs
 for p in $pkgs; do
 	case $p in
 	servoshot)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path servo/Cargo.toml -p servoshot) ;;
-	# the study's servoshell features, and the JIT (without it JS is ~20x slower)
+	# the study's servoshell features, the JIT (without it JS is ~20x slower) and a
+	# shaper (upstream's default harfrust: Rust, no HarfBuzz to build)
 	servoshell)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path servo/Cargo.toml -p servoshell --no-default-features
-			--features baked-in-resources,webgl,max_log_level,js_jit) ;;
+			--features baked-in-resources,webgl,max_log_level,js_jit,harfrust) ;;
 	webfs-rs)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path webfs-rs/Cargo.toml) ;;
 	ipcbench)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/ipcbench/Cargo.toml) ;;
 	procdump)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/procdump/Cargo.toml) ;;

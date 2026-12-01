@@ -11,15 +11,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/ports/servoshot/Cargo.toml b/ports/servoshot/Cargo.toml
-index 6612f85a5f384cd7ea783d38b78a4118ec3b84c3..3173e7fd4be698de812f0b28622eb1b99f54a1c6 100644
+index a91a46bca3a8af321ee52a36af67c945e85e9393..94f49505601febfac31a77b2053bb062fc44f1f7 100644
 --- a/ports/servoshot/Cargo.toml
 +++ b/ports/servoshot/Cargo.toml
 @@ -15,7 +15,7 @@ dpi = { workspace = true }
  euclid = { workspace = true }
  image = { workspace = true }
  rustls = { workspace = true }
--servo = { workspace = true, default-features = false, features = ["baked-in-resources"] }
-+servo = { workspace = true, default-features = false, features = ["baked-in-resources", "webgl"] }
+-servo = { workspace = true, default-features = false, features = ["baked-in-resources", "harfrust"] }
++servo = { workspace = true, default-features = false, features = ["baked-in-resources", "webgl", "harfrust"] }
  url = { workspace = true }
  
  [target.'cfg(not(target_os = "plan9"))'.dependencies]

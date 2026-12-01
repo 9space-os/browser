@@ -6,21 +6,18 @@ Subject: [PATCH] plan9 study: ring instead of aws-lc, allocator without
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- Cargo.toml                              |   1 +
- components/allocator/lib.rs             |  10 +-
- components/net/Cargo.toml               |  12 ++-
- components/net/connector.rs             |   9 +-
- components/net/subresource_integrity.rs |   4 +
- ports/servoshell/Cargo.toml             |   2 +-
- ports/servoshell/lib.rs                 |   7 +-
- ports/servoshot/Cargo.toml              |  25 +++++
- ports/servoshot/src/main.rs             | 138 ++++++++++++++++++++++++
- 9 files changed, 201 insertions(+), 7 deletions(-)
+ Cargo.toml                  |   1 +
+ components/allocator/lib.rs |  10 ++-
+ ports/servoshell/Cargo.toml |   9 ++-
+ ports/servoshell/lib.rs     |   7 +-
+ ports/servoshot/Cargo.toml  |  25 +++++++
+ ports/servoshot/src/main.rs | 138 ++++++++++++++++++++++++++++++++++++
+ 6 files changed, 187 insertions(+), 3 deletions(-)
  create mode 100644 ports/servoshot/Cargo.toml
  create mode 100644 ports/servoshot/src/main.rs
 
 diff --git a/Cargo.toml b/Cargo.toml
-index 8b9ef094d3cb145779158a19d83c9ccac249a2ee..11fe530ba666a39942be464ddf26272af3d0d6ea 100644
+index eff598e93b64b2beac318004dc6e716dfe8d65b0..ced07ceaf9452f41c2c11ca49311aef45ce30ca2 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -6,6 +6,7 @@ members = [
@@ -52,91 +49,11 @@ index 765ba73c93bea26262c55db37e8bff105986e66a..e7c4dddd67bb1c16be66aaee0ee06ce9
          unsafe {
              let size = libc::malloc_usable_size(ptr as *mut _);
              #[cfg(feature = "allocation-tracking")]
-diff --git a/components/net/Cargo.toml b/components/net/Cargo.toml
-index 4dcc122a4a5888e6a7707c512a29e382059ba8a8..3a1c193ae1da30a4d15959cba07446d026444dce 100644
---- a/components/net/Cargo.toml
-+++ b/components/net/Cargo.toml
-@@ -22,7 +22,6 @@ test-util = ["hyper-util/server-graceful", "dep:servo-default-resources", "net_t
- tracing = ["dep:tracing"]
- 
- [dependencies]
--aws-lc-rs = { workspace = true }
- async-compression = { workspace = true, features = ["brotli", "gzip", "tokio", "zlib", "zstd"] }
- async-recursion = { workspace = true }
- async-tungstenite = { workspace = true }
-@@ -67,7 +66,7 @@ rand = { workspace = true }
- regex = { workspace = true }
- resvg = { workspace = true }
- rustc-hash = { workspace = true }
--rustls = { workspace = true, features = ["aws-lc-rs"] }
-+rustls = { workspace = true }
- rustls-pki-types = { workspace = true }
- rustls-platform-verifier = { workspace = true }
- rusqlite = { workspace = true }
-@@ -107,6 +106,15 @@ net = { package = "servo-net", path = ".", features = ["devtools", "test-util"]
- rustls = { workspace = true, features = ["aws-lc-rs"] }
- servo-default-resources = { workspace = true }
- 
-+# 9space (Plan 9): ring instead of aws-lc (ring is ported, aws-lc-sys not)
-+[target.'cfg(not(target_os = "plan9"))'.dependencies]
-+aws-lc-rs = { workspace = true }
-+rustls = { workspace = true, features = ["aws-lc-rs"] }
-+
-+[target.'cfg(target_os = "plan9")'.dependencies]
-+ring = "0.17"
-+rustls = { workspace = true, features = ["ring"] }
-+
- [lints]
- workspace = true
- 
-diff --git a/components/net/connector.rs b/components/net/connector.rs
-index a2f05f11d303a573bbc3d5681e33917af80e7bf6..1a45a9da3238bc0a38024184e605ba4fdb89c129 100644
---- a/components/net/connector.rs
-+++ b/components/net/connector.rs
-@@ -27,7 +27,12 @@ use log::warn;
- use parking_lot::Mutex;
- use rustls::client::danger::ServerCertVerifier;
- use rustls::client::{ClientConnection, EchStatus};
--use rustls::crypto::{CryptoProvider, aws_lc_rs};
-+use rustls::crypto::CryptoProvider;
-+#[cfg(not(target_os = "plan9"))]
-+use rustls::crypto::aws_lc_rs as default_crypto;
-+// 9space (Plan 9): ring (aws-lc-sys is not ported)
-+#[cfg(target_os = "plan9")]
-+use rustls::crypto::ring as default_crypto;
- use rustls::{CipherSuite, ClientConfig, NamedGroup, ProtocolVersion};
- use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
- use servo_config::pref;
-@@ -401,7 +406,7 @@ static CRYPTO_PROVIDER_CACHE: LazyLock<Arc<CryptoProvider>> = LazyLock::new(|| {
-         // initializing servo, so this should never fail.
-         .unwrap_or_else(|| {
-             warn!("Default crypto provider not initialized before first access in connector.");
--            Arc::new(aws_lc_rs::default_provider())
-+            Arc::new(default_crypto::default_provider())
-         })
- });
- 
-diff --git a/components/net/subresource_integrity.rs b/components/net/subresource_integrity.rs
-index a3da212811a3042a05ca8f6c352d719d1a966c24..b45ce61982168702a75a8b9aa3069aedf5f53416 100644
---- a/components/net/subresource_integrity.rs
-+++ b/components/net/subresource_integrity.rs
-@@ -6,7 +6,11 @@ use std::iter::Filter;
- use std::str::Split;
- use std::sync::LazyLock;
- 
-+#[cfg(not(target_os = "plan9"))]
- use aws_lc_rs::digest::{self};
-+// 9space (Plan 9): ring's digest, the same interface
-+#[cfg(target_os = "plan9")]
-+use ring::digest::{self};
- use base64::Engine;
- use net_traits::response::{Response, ResponseBody, ResponseType};
- use parking_lot::MutexGuard;
 diff --git a/ports/servoshell/Cargo.toml b/ports/servoshell/Cargo.toml
-index 9ef2278ee03a009a9a9d96ef28e77e4b3105b233..dd6b933e182732b5042c1a4af0c2cf11cc7ae834 100644
+index 59d2f506bfdbd958c6d92cca359f6b59c450144e..5d46f8ecc1132313bae4069b6ab32674ff56fabc 100644
 --- a/ports/servoshell/Cargo.toml
 +++ b/ports/servoshell/Cargo.toml
-@@ -95,7 +95,7 @@ libc = { workspace = true }
+@@ -98,7 +98,7 @@ libc = { workspace = true }
  log = { workspace = true }
  mime_guess = { workspace = true }
  raw-window-handle = { workspace = true }
@@ -145,6 +62,20 @@ index 9ef2278ee03a009a9a9d96ef28e77e4b3105b233..dd6b933e182732b5042c1a4af0c2cf11
  servo = { workspace = true, features = ["background_hang_monitor", "bluetooth", "testbinding"], default-features = false }
  tokio = { workspace = true }
  tracing = { workspace = true, optional = true }
+@@ -107,6 +107,13 @@ tracing-subscriber = { workspace = true, optional = true, features = ["env-filte
+ url = { workspace = true }
+ webdriver_server = { workspace = true }
+ 
++# 9space (Plan 9): ring instead of aws-lc (ring is ported, aws-lc-sys not)
++[target.'cfg(not(target_os = "plan9"))'.dependencies]
++rustls = { workspace = true, features = ["aws-lc-rs"] }
++
++[target.'cfg(target_os = "plan9")'.dependencies]
++rustls = { workspace = true, features = ["ring"] }
++
+ [target.'cfg(target_os = "android")'.dependencies]
+ android_logger = { workspace = true }
+ jni = { workspace = true }
 diff --git a/ports/servoshell/lib.rs b/ports/servoshell/lib.rs
 index 399e0c4fcc68a5c426ff981286ded466fcf9a03b..b9bbad6b3987c4daa46d3398369eb527e0203430 100644
 --- a/ports/servoshell/lib.rs
@@ -165,7 +96,7 @@ index 399e0c4fcc68a5c426ff981286ded466fcf9a03b..b9bbad6b3987c4daa46d3398369eb527
  }
 diff --git a/ports/servoshot/Cargo.toml b/ports/servoshot/Cargo.toml
 new file mode 100644
-index 0000000000000000000000000000000000000000..08ad9ed62e2eb475cc319b063ce6e8d97c941809
+index 0000000000000000000000000000000000000000..571e0c8c6128064da9935182411d49a21739a42c
 --- /dev/null
 +++ b/ports/servoshot/Cargo.toml
 @@ -0,0 +1,25 @@
@@ -186,7 +117,7 @@ index 0000000000000000000000000000000000000000..08ad9ed62e2eb475cc319b063ce6e8d9
 +euclid = { workspace = true }
 +image = { workspace = true }
 +rustls = { workspace = true }
-+servo = { workspace = true, default-features = false, features = ["bundled"] }
++servo = { workspace = true, default-features = false, features = ["bundled", "harfrust"] }
 +url = { workspace = true }
 +
 +[target.'cfg(not(target_os = "plan9"))'.dependencies]

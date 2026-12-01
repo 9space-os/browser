@@ -8,13 +8,13 @@ Subject: [PATCH] plan9: servoshell builds (no rfd, no arboard, gilrs only with
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  components/background_hang_monitor/lib.rs |  3 ++-
- ports/servoshell/Cargo.toml               | 14 ++++++++++----
+ ports/servoshell/Cargo.toml               | 13 +++++++++----
  ports/servoshell/desktop/dialog.rs        | 16 ++++++++++++++++
  ports/servoshell/desktop/event_loop.rs    |  1 +
  ports/servoshell/desktop/gui.rs           |  6 ++++++
  ports/servoshell/panic_hook.rs            |  4 ++++
  ports/servoshell/prefs.rs                 |  9 +++++++++
- 7 files changed, 48 insertions(+), 5 deletions(-)
+ 7 files changed, 47 insertions(+), 5 deletions(-)
 
 diff --git a/components/background_hang_monitor/lib.rs b/components/background_hang_monitor/lib.rs
 index 41eaef6ca9cd71e36f5c886380b644fd3a7d3707..cce33f8b8420011da6958c73cd7890c6927249c9 100644
@@ -31,19 +31,28 @@ index 41eaef6ca9cd71e36f5c886380b644fd3a7d3707..cce33f8b8420011da6958c73cd7890c6
  pub(crate) use crate::sampler::DummySampler as SamplerImpl;
  #[cfg(all(
 diff --git a/ports/servoshell/Cargo.toml b/ports/servoshell/Cargo.toml
-index dd6b933e182732b5042c1a4af0c2cf11cc7ae834..9604746bdb7639600e21c3225c56664e072b9897 100644
+index 5d46f8ecc1132313bae4069b6ab32674ff56fabc..6c081923b6363a5992e48af66eb92fa4afdc4f04 100644
 --- a/ports/servoshell/Cargo.toml
 +++ b/ports/servoshell/Cargo.toml
-@@ -61,7 +61,7 @@ bundled_freetype = ["servo/bundled_freetype"]
+@@ -62,7 +62,7 @@ bundled_freetype = ["servo/bundled_freetype"]
  crown = ["servo/crown"]
  debugmozjs = ["servo/debugmozjs"]
  devtools = ["servo/devtools"]
 -gamepad = ["servo/gamepad"]
 +gamepad = ["servo/gamepad", "dep:gilrs"]
+ harfrust = ["servo/harfrust"]
+ harfbuzz = ["servo/harfbuzz"]
  jitspew = ["servo/jitspew"]
- js_backtrace = ["servo/js_backtrace"]
- js_jit = ["servo/js_jit"]
-@@ -143,19 +143,25 @@ surfman = { workspace = true, features = ["sm-angle-default"] }
+@@ -113,6 +113,8 @@ rustls = { workspace = true, features = ["aws-lc-rs"] }
+ 
+ [target.'cfg(target_os = "plan9")'.dependencies]
+ rustls = { workspace = true, features = ["ring"] }
++# no arboard clipboard (egui-winit's "clipboard")
++egui-winit = { workspace = true, features = ["accesskit"] }
+ 
+ [target.'cfg(target_os = "android")'.dependencies]
+ android_logger = { workspace = true }
+@@ -153,19 +155,22 @@ surfman = { workspace = true, features = ["sm-angle-default"] }
  [target.'cfg(not(any(target_os = "android", target_env = "ohos")))'.dependencies]
  dirs = { workspace = true }
  egui = { workspace = true }
@@ -65,9 +74,6 @@ index dd6b933e182732b5042c1a4af0c2cf11cc7ae834..9604746bdb7639600e21c3225c56664e
 +[target.'cfg(not(any(target_os = "android", target_env = "ohos", target_os = "plan9")))'.dependencies]
 +egui-winit = { workspace = true, features = ["accesskit", "clipboard", "wayland"] }
 +rfd = { workspace = true }
-+
-+[target.'cfg(target_os = "plan9")'.dependencies]
-+egui-winit = { workspace = true, features = ["accesskit"] }
 +
  [target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos"))'.dependencies]
  signal-hook-registry = { workspace = true }
@@ -119,10 +125,10 @@ index 9051c80f60993b6d2e80d083f12ac75564c4eea1..0236290a8fa03e6e0b2e164eb4a0247a
  use log::warn;
  use servo::EventLoopWaker;
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index 5ede9d35126e079661c21fd0d1504b3ccb0506d0..00170095a335a9bb5816db351b4cd406d836eb77 100644
+index a8a5a481cf8a693f963680eb353f50cd521ad203..2712d484732c3028b391f143f59ddf229b39d9de 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
-@@ -204,6 +204,12 @@ fn configure_fonts() -> FontDefinitions {
+@@ -214,6 +214,12 @@ fn configure_fonts() -> FontDefinitions {
      ])
  }
  
@@ -152,10 +158,10 @@ index 662cb7ba80d094ac75edbd2f0f2f305aa659b443..43789c19230bc80daadcac4b2c774bfc
          error!("{}", msg);
      }
 diff --git a/ports/servoshell/prefs.rs b/ports/servoshell/prefs.rs
-index 67a8bbbbb533e63ec1994070a9e7ec1240ab26c4..b5a91bf6421cbdc357251a655ed2c223e2ed75fc 100644
+index 0743aaf9f23daaae4a3dbc94d738edfb10297cb1..846824fb183bf45ae4b51551c3da7747f6d25a82 100644
 --- a/ports/servoshell/prefs.rs
 +++ b/ports/servoshell/prefs.rs
-@@ -155,6 +155,15 @@ pub fn default_config_dir() -> Option<PathBuf> {
+@@ -157,6 +157,15 @@ pub fn default_config_dir() -> Option<PathBuf> {
  }
  
  /// Overrides the default preference dir

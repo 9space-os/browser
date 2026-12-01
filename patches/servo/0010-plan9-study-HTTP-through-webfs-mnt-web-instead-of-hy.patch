@@ -22,31 +22,31 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 components/net/webfs.rs
 
 diff --git a/components/fonts/platform/freetype/font.rs b/components/fonts/platform/freetype/font.rs
-index 2ead74c943b2fb112103aad5270e03a168a4609d..dec9ba8c3f4e2af92e5838c4a96b83e94a3bf02e 100644
+index f714629ba9c5d97006a374e51b7956ddead8e87e..3c9766db058e7a337ad3a4f1e7605f44f1023ab6 100644
 --- a/components/fonts/platform/freetype/font.rs
 +++ b/components/fonts/platform/freetype/font.rs
-@@ -113,10 +113,21 @@ impl PlatformFontMethods for PlatformFont {
-         };
-         // 9space (Plan 9): read, not mapped (see LocalFontBytes)
+@@ -114,10 +114,21 @@ impl PlatformFontMethods for PlatformFont {
+         // 9space (Plan 9): no file mappings (memmap2 has only its stub there, which
+         // always fails: the fonts were silently missing); the file read into memory
          #[cfg(target_os = "plan9")]
 +        let __t = std::time::Instant::now();
 +        #[cfg(target_os = "plan9")]
-         let Ok(memory_mapped_font_data) = std::fs::read(&*font_identifier.path).map(Arc::new)
-         else {
+         let Ok(font_data) = std::fs::read(&*font_identifier.path).map(FontData::from_vec) else {
              return Err("Could not read font");
          };
-+        #[cfg(target_os = "plan9")]
+         #[cfg(target_os = "plan9")]
 +        if std::env::var_os("SERVO_FONT_TRACE").is_some() {
 +            eprintln!(
 +                "fonttrace: read {} ({} bytes) {:?}",
 +                &*font_identifier.path,
-+                memory_mapped_font_data.len(),
++                font_data.as_ref().len(),
 +                __t.elapsed()
 +            );
 +        }
++        #[cfg(target_os = "plan9")]
+         let backing_store = FontBackingStore::Web(font_data.clone());
  
          let face_index = font_identifier.face_index_for_freetype();
-         let face = FreeTypeFace::new_from_memory(
 diff --git a/components/fonts/platform/freetype/font_list.rs b/components/fonts/platform/freetype/font_list.rs
 index 6d332cbebf8ccf0ad2a0a0915f1ad4975e4d45dc..798ccab12eb6b6854eb98834463abf9406b157d3 100644
 --- a/components/fonts/platform/freetype/font_list.rs
@@ -78,10 +78,10 @@ index 6d332cbebf8ccf0ad2a0a0915f1ad4975e4d45dc..798ccab12eb6b6854eb98834463abf94
          let font_set_array_ptr = &mut font_set;
          let pattern = FcPatternCreate();
 diff --git a/components/net/connector.rs b/components/net/connector.rs
-index 1a45a9da3238bc0a38024184e605ba4fdb89c129..eeb8d2e4d47256afc824280df60a50684f29bba0 100644
+index d13b910a3dbc5142400b2be4944ababe7babe9bb..091377d515f279297e0e5aa0bb623ae1314d3341 100644
 --- a/components/net/connector.rs
 +++ b/components/net/connector.rs
-@@ -105,7 +105,7 @@ impl Service<Destination> for ServoHttpConnector {
+@@ -100,7 +100,7 @@ impl Service<Destination> for ServoHttpConnector {
      }
  }
  
@@ -90,7 +90,7 @@ index 1a45a9da3238bc0a38024184e605ba4fdb89c129..eeb8d2e4d47256afc824280df60a5068
  
  #[derive(Clone)]
  pub struct InstrumentedConnector<T> {
-@@ -581,6 +581,8 @@ impl rustls::client::danger::ServerCertVerifier for CertificateVerificationOverr
+@@ -583,6 +583,8 @@ impl rustls::client::danger::ServerCertVerifier for CertificateVerificationOverr
  }
  
  pub type BoxedBody = BoxBody<Bytes, hyper::Error>;

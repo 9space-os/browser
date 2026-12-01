@@ -12,10 +12,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 16 insertions(+), 14 deletions(-)
 
 diff --git a/components/constellation/Cargo.toml b/components/constellation/Cargo.toml
-index 2bc1028a496aed8b05fa8159a6553298c93db521..a135edb4cce81df48bee39b4d180efb00f8b37b5 100644
+index 4b6c5eae74a585254a06ae379327f00ab6c63474..ea41581f4786944936c0634888aa6073c0478489 100644
 --- a/components/constellation/Cargo.toml
 +++ b/components/constellation/Cargo.toml
-@@ -68,5 +68,6 @@ webgpu = { workspace = true, optional = true }
+@@ -68,7 +68,8 @@ webgpu = { workspace = true, optional = true }
  webgpu_traits = { workspace = true, optional = true }
  webxr-api = { workspace = true }
  
@@ -23,6 +23,8 @@ index 2bc1028a496aed8b05fa8159a6553298c93db521..a135edb4cce81df48bee39b4d180efb0
 +# 9space: not on Plan 9 either (gaol has no Plan 9 platform)
 +[target.'cfg(any(target_os="macos", all(not(target_os = "windows"), not(target_os = "ios"), not(target_os="android"), not(target_env="ohos"), not(target_os = "plan9"), not(target_arch="arm"), not(target_arch="aarch64"), not(target_arch="riscv32"), not(target_arch="riscv64"))))'.dependencies]
  gaol = { workspace = true }
+ 
+ [dev-dependencies]
 diff --git a/components/constellation/sandboxing.rs b/components/constellation/sandboxing.rs
 index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb8ccb242b 100644
 --- a/components/constellation/sandboxing.rs
@@ -73,10 +75,10 @@ index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
 diff --git a/components/servo/Cargo.toml b/components/servo/Cargo.toml
-index 5492a0e6f96d731a7ba3345b34da82221e3d5631..6c61324d2285de49594f84cc06c0ce358a3f7726 100644
+index 1ac2d40a0088865e8510df3a5eb8ded1473f807c..d530d3a5e81152c3c4669d965e570acd3210cb6e 100644
 --- a/components/servo/Cargo.toml
 +++ b/components/servo/Cargo.toml
-@@ -199,7 +199,8 @@ gstreamer = { workspace = true, optional = true }
+@@ -215,7 +215,8 @@ gstreamer = { workspace = true, optional = true }
  servo-media-gstreamer = { workspace = true, optional = true }
  webxr = { workspace = true, optional = true, features = ["glwindow", "headless"] }
  
@@ -87,10 +89,10 @@ index 5492a0e6f96d731a7ba3345b34da82221e3d5631..6c61324d2285de49594f84cc06c0ce35
  
  [target.'cfg(target_os = "windows")'.dependencies]
 diff --git a/components/servo/servo.rs b/components/servo/servo.rs
-index 76229ea376eeb3eafa957e772ed1fa7f43e4db7b..752eab77b39cdfd6cc9c329268f52de16997aa78 100644
+index 6b20a80678d7ddf47adcc11ca963a9b0d4baf87e..92db83632458b9dccef5666bdae1c6c6d441f20a 100644
 --- a/components/servo/servo.rs
 +++ b/components/servo/servo.rs
-@@ -22,7 +22,7 @@ use fonts::SystemFontService;
+@@ -22,7 +22,7 @@ use fonts::{SystemFontService, SystemFontServiceProxy};
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
      not(target_arch = "riscv64"),
@@ -135,7 +137,7 @@ index 76229ea376eeb3eafa957e772ed1fa7f43e4db7b..752eab77b39cdfd6cc9c329268f52de1
      not(all(feature = "media-gstreamer", not(target_os = "android")))
  ))]
  mod media_platform {
-@@ -1512,7 +1512,7 @@ pub fn run_content_process(token: String) {
+@@ -1509,7 +1509,7 @@ pub fn run_content_process(token: String) {
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
      not(target_arch = "riscv64"),
@@ -144,7 +146,7 @@ index 76229ea376eeb3eafa957e772ed1fa7f43e4db7b..752eab77b39cdfd6cc9c329268f52de1
  ))]
  fn create_sandbox() {
      ChildSandbox::new(content_process_sandbox_profile())
-@@ -1528,7 +1528,7 @@ fn create_sandbox() {
+@@ -1525,7 +1525,7 @@ fn create_sandbox() {
      target_arch = "aarch64",
      target_arch = "riscv32",
      target_arch = "riscv64",

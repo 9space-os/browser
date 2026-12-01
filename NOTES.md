@@ -630,3 +630,103 @@ bar), on the instance ~/9space-2 with venus; tests/webfsstart.rc.
   buttons per open); a window's wctl read once (dd -count 1: a second read waits for a
   change); `ls -p /proc`; an instance update without -dev lacks /sys/lib/tls/ca.pem
   (servoshell's ResourceManager panics without CA roots).
+
+## 2026-12-01: the nightly of 2026-11-29 (SpiderMonkey 153.8.0)
+
+### The pin
+
+- Nightly 2026-11-29 (servo/servo-nightly-builds: "Nightly build based on
+  servo/servo@cd363d44e7071b64e666e1fedecb4fc9336dadcf"), committed 2026-11-29T19:17:26Z,
+  178 commits past 9f8bb566. Why now: "cargo: Update mozjs to include SpiderMonkey 153.8"
+  (#50213, upstream's security bump), url 2.5.9 ("to fix vulnerability", #50138), cookie
+  0.18.3, rustls-webpki 0.103.17.
+- `rust-toolchain.toml` still 1.99.1.
+- mozjs 0.28.0 / mozjs_sys 153.8.0-0 = servo/mozjs tag mozjs-sys-v153.8.0-0,
+  a60148537b7e5726722918e1a2769578dd0e84b4 (2026-11-25, "Security bump SpiderMonkey to
+  153.8.0 (#857)"); both crates published from that commit.
+- stylo f1e7c6bb3cf4c4e68ce7f374a894057bb8f2f95a (2026-11-27); was 53f67a4d.
+- Archives in distfiles.list, sha256 from sha256sum: servo
+  d5503d4cda42ed2b5fa003e819f64d573e2537bebb716fa154a1ffad02bb6e24, mozjs
+  2f025753cf0d3869de2b3ba48b2e0162121cfbeea022406b365cca7b61586650, stylo
+  1cbdcde08248c5ed8a6944bab2dd064ce8804cd4f7c97f6715d898b5a2dc5513.
+- The repositories made anew by fetch.sh from the archives; the old ones (with an
+  uncommitted Cargo.lock of a cargo run without the plan9 [patch] set: cc 1.12.0 from
+  crates.io; saved as a diff) in CACHE/browser/up/old until this nightly runs.
+
+### Rebase decisions
+
+- mozjs: the 5 patches apply unchanged.
+- stylo: the patch (global_style_data.rs) applies unchanged; renamed to the new commit.
+- Servo, 22 patches; four needed hands:
+  - 0001 (ring instead of aws-lc): upstream made aws-lc-rs optional (#49693: servo's
+    feature `aws-lc-rs`, default; net's `aws-lc-rs`) and SRI hashes with sha2. servoshell
+    takes servo without default features, so net has no aws-lc: net's hunks
+    (Cargo.toml, connector.rs, subresource_integrity.rs) are gone. Left: servoshell's own
+    rustls by target (aws-lc-rs elsewhere, ring on plan9; before, net's plan9 section
+    gave servoshell ring by feature unification), init_crypto, the allocator, servoshot.
+  - 0009 (local fonts read, not mapped): upstream's FontData has a `MemoryMapped(Arc<Mmap>)`
+    variant now, built from the mapping in new_from_local_font_identifier. On plan9 the
+    file is read into a FontData (from_vec) and given to FreeType as
+    FontBackingStore::Web (font data in memory); the LocalFontBytes alias is gone,
+    FontBackingStore::Local is unused there (expect(dead_code)). font_identifier.rs
+    reads with from_vec (no copy).
+  - 0010: SERVO_FONT_TRACE's timing around that read.
+  - 0015: egui-winit's plan9 line into 0001's plan9 section of servoshell's Cargo.toml
+    (two `[target.'cfg(target_os = "plan9")'.dependencies]` tables: cargo's "duplicate key").
+- The lock is now the series' last patch (0022), so that a rebase never meets it in the
+  middle: upstream's lock, then `cargo update -p NAME --precise VERSION` with the plan9
+  [patch] set for the crates the toolchain patches at another version than upstream now
+  locks: getrandom 0.4.1 -> 0.4.3, mio 1.2.5 -> 1.2.1, cc 1.11.3 -> 1.11.1, filetime 0.2.30 ->
+  0.2.29, libloading 0.9.1 -> 0.9.0, wgpu, wgpu-core, wgpu-hal 30.0.2 -> 30.0.1.
+- url 2.5.9 is the security fix: not pinned back; toolchain/rust got
+  patches/crates/url-2.5.9.patch (2.5.8's, applied with offsets only). webfs-rs' lock
+  moved to url 2.5.9 too (with form_urlencoded 1.2.3, which 2.5.9 needs: cargo stayed on
+  2.5.8 without it, "available: v2.5.9").
+- The trap: the first build failed in servo-url (`Url::from_file_path` missing): url
+  2.5.9 came from the registry unpatched, the toolchain's 2.5.8 patch sat in
+  `[[patch.unused]]`. Comparing name/version pairs that only one lock has did not show it
+  (url was in both, at other versions). The check now: every `[[patch.unused]]` entry
+  whose crate the lock takes from the registry at another version. Left after the pins:
+  jobserver 0.1.34 (registry 0.1.35, as in the old lock: a build dependency of cc, host only).
+- The second build failure: upstream's fonts need a shaper feature now (`harfrust`, its
+  default, or `harfbuzz`; "fonts: Add harfrust shaping backend" #38707, the "fast" shaper
+  removed #50236); servoshot and servoshell build without servo's default features, so
+  neither was on (`Shaper` unresolved). Both take harfrust (Rust, no HarfBuzz to build):
+  servoshot's servo features in 0001/0008/0012, servoshell's in build.sh.
+- scripts/lockcheck.py (build.sh runs it first): the check above, for servo's and
+  webfs-rs' locks; a found crate stops the build.
+
+### Built and tested (2026-12-01)
+
+- servoshot eaf2ccdc212717c30a1db901088fa9e9, servoshell b0f4587a797a322c63dee011c1370bb0,
+  webfs-rs cf5d5b2723e0a5dc0394d4e6b3ae6f21 (md5sum).
+- One guest (tests/guest.sh, venus, 4 vCPUs, 4 GB; CACHE/browser/runs/up-20261201):
+  webfskind 4/4, clipfallback 3/3, input 6/6, shell.rc "wsys has the buffers"; realweb
+  3 x rep5: 90/90 reached Complete, 90 pictures, no panic, no watchdog.
+
+### Open: the new nightly loads slower (2026-12-01)
+
+realweb's times to the first Complete were higher than 2026-11-21's, so an A/B in one
+guest (CACHE/browser/runs/ab-20261201): the old servoshot 9a0be31014a855e7023724261bba8916
+(nightly 2026-11-19, built 2026-11-21) against the new eaf2ccdc, interleaved old/new three
+times, each a rep5 (n=15 per site and arm). 180/180 Complete, no panic, no dump. Mean
+(sd, min-max) in s:
+| site | old 9a0be310 | new eaf2ccdc |
+|---|---|---|
+| wp-hauptseite | 1.58 (0.96, 0.49-4.05) | 3.47 (2.46, 0.97-10.81) |
+| wp-plan9 | 1.38 (0.60, 0.56-1.98) | 3.04 (0.84, 2.10-5.08) |
+| tagesschau | 2.45 (0.69, 1.25-3.45) | 4.64 (1.48, 3.09-8.79) |
+| heise | 2.16 (1.52, 0.94-6.95) | 3.25 (0.87, 1.51-4.97) |
+| github | 1.79 (0.91, 0.84-3.13) | 2.90 (1.27, 1.14-5.16) |
+| mdn | 1.10 (0.88, 0.39-3.60) | 1.90 (0.90, 0.77-3.70) |
+| all | 1.74 (median 1.74) | 3.20 (median 3.00) |
+Not noise (wp-plan9's ranges do not overlap). The user keeps the new nightly (its security
+fixes); the cause is open. Ruled out: the JIT (mozjs_sys "jit", servo "js_jit" on in the
+new build) and the release profile (unchanged). Not yet separated: the toolchain (9a0be310
+was built before rustc/LLVM's rebuild of 2026-11-27): the old nightly rebuilt with today's
+toolchain (cache/browser-old: its own target, vendor and a cargo-plan9.toml
+without url 2.5.9's line) for a three-arm A/B (as built / rebuilt / new). Then, if Servo:
+upstream's new font path (a skrifa::Font per font, the system font LRU cache) against our
+read-instead-of-mmap, and harfrust against HarfBuzz; upstream's own Linux nightlies of
+both dates on the host would tell whether upstream is slower too (not run: running a
+downloaded program on the host waits for the user).

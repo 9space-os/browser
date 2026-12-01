@@ -730,3 +730,21 @@ upstream's new font path (a skrifa::Font per font, the system font LRU cache) ag
 read-instead-of-mmap, and harfrust against HarfBuzz; upstream's own Linux nightlies of
 both dates on the host would tell whether upstream is slower too (not run: running a
 downloaded program on the host waits for the user).
+
+### Font files read once (2026-12-01)
+
+SERVO_FONT_TRACE over two pages: 38 font file reads, 0.59 s; FiraSans-Regular alone 32
+times (every PlatformFont, one per font and size, read its whole file: no mmap on Plan 9).
+patches/servo/0023 (read_font_file in servo-fonts-traits) keeps one copy per path while
+any font holds it. A/B in one guest (CACHE/browser/runs/fontcache-20261201b), the new
+b84693b43e940d6e86fd9fb53259df21 against eaf2ccdc, interleaved new/old three times, rep5
+each: 240/240 Complete, no watchdog. Mean of runs 2-3 (run 1 is cold in both arms):
+3.10 s (sd 1.54, n=80) against 3.35 s (sd 1.34, n=80); about the 0.3 s a page the trace
+gave, within the spread. Kept for the memory as well. The gap to 2026-11-21's 1.74 s
+stays: the toolchain and harfrust are next.
+
+A first run of this A/B (CACHE/browser/runs/fontcache-20261201, serial-hang.log) stopped
+in old run 1 at heise-5 (eaf2ccdc, after "process exceeds 700 file descriptors"): no
+console output for an hour, QEMU idle, and realweb.rc's 150 s watchdog never fired, so
+the guest's rc loop itself stood still (its `test -e /proc/$job/status` or sleep); ^T^Tp
+on the serial line was echoed only. Not seen again in 240 loads; open.

@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Tue, 1 Dec 2026 20:31:59 +0100
+Subject: [PATCH] plan9: a font file read once while any font holds it (no
+ mmap: each Font read the whole file)
+
+Without file mappings every PlatformFont (one per font and size) read its file
+anew: FiraSans-Regular 32 times for two pages, 0.16 s of 0.59 s font reads
+(SERVO_FONT_TRACE). read_font_file shares the contents by a Weak per path, as a
+mapping would. In a guest, realweb-rep5 interleaved: 3.10 s against 3.35 s a load
+(runs 2-3, 80 loads each; within the spread).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/fonts/platform/freetype/font.rs |  5 ++--
+ components/shared/fonts/font_identifier.rs | 35 +++++++++++++++++++---
+ 2 files changed, 34 insertions(+), 6 deletions(-)
+
+diff --git a/components/fonts/platform/freetype/font.rs b/components/fonts/platform/freetype/font.rs
+index 3c9766db058e7a337ad3a4f1e7605f44f1023ab6..568b8995846fcce4780c9bf098d082f0a6965bd5 100644
+--- a/components/fonts/platform/freetype/font.rs
++++ b/components/fonts/platform/freetype/font.rs
+@@ -112,11 +112,12 @@ impl PlatformFontMethods for PlatformFont {
+             FontData::MemoryMapped(memory_mapped_font_data),
+         );
+         // 9space (Plan 9): no file mappings (memmap2 has only its stub there, which
+-        // always fails: the fonts were silently missing); the file read into memory
++        // always fails: the fonts were silently missing); the file read into memory,
++        // once while any font uses it (servo-fonts-traits' read_font_file)
+         #[cfg(target_os = "plan9")]
+         let __t = std::time::Instant::now();
+         #[cfg(target_os = "plan9")]
+-        let Ok(font_data) = std::fs::read(&*font_identifier.path).map(FontData::from_vec) else {
++        let Some(font_data) = font_identifier.font_data_and_index().map(|d| d.data) else {
+             return Err("Could not read font");
+         };
+         #[cfg(target_os = "plan9")]
+diff --git a/components/shared/fonts/font_identifier.rs b/components/shared/fonts/font_identifier.rs
+index fbc247f84e1ec477d133548eebd9ec2c010e7d5d..af98c4b7ce0c9351a557702b319c87d8ab01ca65 100644
+--- a/components/shared/fonts/font_identifier.rs
++++ b/components/shared/fonts/font_identifier.rs
+@@ -28,7 +28,9 @@ impl FontIdentifier {
+ mod platform {
+     #[cfg(not(target_os = "plan9"))]
+     use std::fs::File;
+-    use std::path::{Path, PathBuf};
++    #[cfg(not(target_os = "plan9"))]
++    use std::path::Path;
++    use std::path::PathBuf;
+ 
+     use malloc_size_of_derive::MallocSizeOf;
+     #[cfg(not(target_os = "plan9"))]
+@@ -39,6 +41,31 @@ mod platform {
+ 
+     use crate::{FontData, FontDataAndIndex};
+ 
++    /// 9space (Plan 9): a font file's contents, read once and shared while any font
++    /// holds them, as the mapping is shared elsewhere. Without it every `Font` (a
++    /// `PlatformFont` per font and size) read the whole file again: FiraSans 32 times
++    /// for two pages, 0.3 s a page (SERVO_FONT_TRACE, 2026-12-01).
++    #[cfg(target_os = "plan9")]
++    pub fn read_font_file(path: &str) -> Option<FontData> {
++        use std::collections::HashMap;
++        use std::sync::{Arc, LazyLock, Weak};
++
++        use parking_lot::Mutex;
++        use servo_base::generic_channel::GenericSharedMemory;
++
++        static FILES: LazyLock<Mutex<HashMap<String, Weak<GenericSharedMemory>>>> =
++            LazyLock::new(Default::default);
++        // held over the read: two fonts of one file at once read it once
++        let mut files = FILES.lock();
++        if let Some(memory) = files.get(path).and_then(Weak::upgrade) {
++            return Some(FontData::SharedMemory(memory));
++        }
++        let memory = Arc::new(GenericSharedMemory::from_vec(std::fs::read(path).ok()?));
++        files.retain(|_, file| file.strong_count() > 0);
++        files.insert(path.to_owned(), Arc::downgrade(&memory));
++        Some(FontData::SharedMemory(memory))
++    }
++
+     /// An identifier for a local font on systems using Freetype.
+     #[derive(Clone, Debug, Deserialize, Eq, Hash, MallocSizeOf, PartialEq, Serialize)]
+     pub struct LocalFontIdentifier {
+@@ -81,12 +108,12 @@ mod platform {
+         }
+ 
+         /// 9space (Plan 9): no file mappings (memmap2 has only its stub there, which
+-        /// always fails: the fonts were silently missing); the file read into memory
++        /// always fails: the fonts were silently missing); the file read into memory,
++        /// once while any font uses it ([`read_font_file`])
+         #[cfg(target_os = "plan9")]
+         pub fn font_data_and_index(&self) -> Option<FontDataAndIndex> {
+-            let bytes = std::fs::read(Path::new(&*self.path)).ok()?;
+             Some(FontDataAndIndex {
+-                data: FontData::from_vec(bytes),
++                data: read_font_file(&*self.path)?,
+                 index: self.face_index as u32,
+             })
+         }

@@ -780,3 +780,15 @@ The cache stored nothing: its 50 parts' mesa_cache.db and .idx stayed 20 bytes (
 only) in the guest's $home (/usr/glenda/lib/mesa on the host's ufs over 9P), beside a
 2 MB "index" and "marker". So every process pays for a cache that never hits. The
 "rendering context" step stays 0.34 s either way (another, smaller cost; open).
+
+Fixed in the tree (39b7d2889, Mesa patch 0050): the index wants a shared mapping of a file,
+and Mesa's mmap on Plan 9 is a stub that fails, so every disk_cache_create disabled the cache,
+after the database kind had checked its 50 parts (the 1.2 s). The index is now an APE shared
+memory object (shm_open, a segment(3) segment) and the multi-file cache is the default again.
+In the guest (CACHE/browser/runs/dctime-20261202, dctime2-20261202): an entry put by one
+process is found by the next; create and destroy take about 3 ms, the first per boot
+50-80 ms. servoshot 86a1923c with it (shadercache5-20261202, realweb, noisy): off 2.17 /
+1.39 s, on 1.99 / 2.63 s; the spread is the network's (the creates are 3 ms). zink and
+venus do not use the cache in the guest (hits = 0, misses = 0: venus compiles on the host);
+its benefit is to be measured on real hardware (the X1). The "rendering context" step's
+0.34 s stays open.

@@ -1,0 +1,1816 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 3 Dec 2026 19:37:23 +0100
+Subject: [PATCH] indexeddb: index data in the backend, IDBIndex
+ get/getKey/getAll/getAllKeys/count (servo PR #50391, not yet merged upstream)
+
+Taken from servo/servo PR #50391 (arihant2math, "indexeddb: Update index
+data in indexeddb backend", head 5b8fa53de6, opened 2026-11-30): index
+records written and removed with the object store's, backfilled when an
+index is created, and the IDBIndex queries. Upstream's indexes had no data
+(index_data never written; an index cursor iterated the store). Applied
+to the 2026-11-29 nightly with three use lists merged by hand; its WPT
+expectation files left out. Drop this patch when the nightly brings it.
+
+browser tests/idb.rc: 10/10 (compound key path, index get, getKey,
+count, getAll, getAllKeys, a reverse index cursor).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/script/dom/indexeddb/idbcursor.rs  |  12 +-
+ components/script/dom/indexeddb/idbindex.rs   | 148 ++++-
+ .../script/dom/indexeddb/idbobjectstore.rs    |  73 ++-
+ .../script/dom/indexeddb/idbopendbrequest.rs  |   2 +-
+ components/script/dom/indexeddb/idbrequest.rs | 112 +++-
+ .../script/dom/indexeddb/idbtransaction.rs    |   6 +
+ components/script/dom/indexeddb/key.rs        | 103 +++-
+ .../script_bindings/codegen/Bindings.conf     |   2 +-
+ .../script_bindings/webidls/IDBIndex.webidl   |  10 +-
+ .../script_bindings/webidls/IDBRequest.webidl |   3 +-
+ components/shared/storage/indexeddb.rs        |  52 ++
+ .../storage/indexeddb/engines/sqlite.rs       | 533 ++++++++++++++++--
+ .../indexeddb/engines/sqlite/create.rs        |  37 +-
+ .../engines/sqlite/index_data_model.rs        |  14 +
+ .../engines/sqlite/object_data_model.rs       |   2 +-
+ 15 files changed, 972 insertions(+), 137 deletions(-)
+ create mode 100644 components/storage/indexeddb/engines/sqlite/index_data_model.rs
+
+diff --git a/components/script/dom/indexeddb/idbcursor.rs b/components/script/dom/indexeddb/idbcursor.rs
+index 0ed1ac346cc00da2341ca152681500bb3ecdcbeb..0fbde74a1d79d6d23b9e259731c948a996d224c8 100644
+--- a/components/script/dom/indexeddb/idbcursor.rs
++++ b/components/script/dom/indexeddb/idbcursor.rs
+@@ -334,7 +334,7 @@ impl IDBCursorMethods<crate::DomTypeHolder> for IDBCursor {
+         // workaround until execute_async supports ObjectStoreOrIndex as source.
+         IDBRequest::execute_async(
+             cx,
+-            &self.effective_object_store(),
++            &*self.effective_object_store(),
+             |callback| {
+                 AsyncOperation::ReadOnly(AsyncReadOnlyOperation::Iterate {
+                     callback,
+@@ -428,7 +428,7 @@ impl IDBCursorMethods<crate::DomTypeHolder> for IDBCursor {
+         // workaround until execute_async supports ObjectStoreOrIndex as source.
+         IDBRequest::execute_async(
+             cx,
+-            &self.effective_object_store(),
++            &*self.effective_object_store(),
+             |callback| {
+                 AsyncOperation::ReadOnly(AsyncReadOnlyOperation::Iterate {
+                     callback,
+@@ -574,7 +574,7 @@ impl IDBCursorMethods<crate::DomTypeHolder> for IDBCursor {
+         // workaround until execute_async supports ObjectStoreOrIndex as source.
+         IDBRequest::execute_async(
+             cx,
+-            &self.effective_object_store(),
++            &*self.effective_object_store(),
+             |callback| {
+                 AsyncOperation::ReadOnly(AsyncReadOnlyOperation::Iterate {
+                     callback,
+@@ -659,6 +659,7 @@ impl IDBCursorMethods<crate::DomTypeHolder> for IDBCursor {
+             }
+         }
+ 
++        let index_keys = effective_object_store.index_keys(cx, cloned_js_value.handle());
+         let cloned_value = structuredclone::write(cx, cloned_js_value.handle(), None)?;
+         let Ok(serialized_value) = postcard::to_stdvec(&cloned_value) else {
+             return Err(Error::InvalidState(Some(
+@@ -672,7 +673,7 @@ impl IDBCursorMethods<crate::DomTypeHolder> for IDBCursor {
+         // with this and operation.
+         IDBRequest::execute_async(
+             cx,
+-            &effective_object_store,
++            self,
+             |callback| {
+                 AsyncOperation::ReadWrite(AsyncReadWriteOperation::PutItem {
+                     callback,
+@@ -680,6 +681,7 @@ impl IDBCursorMethods<crate::DomTypeHolder> for IDBCursor {
+                     value: serialized_value,
+                     should_overwrite: true,
+                     key_generator_current_number: None,
++                    index_keys,
+                 })
+             },
+             None,
+@@ -728,7 +730,7 @@ impl IDBCursorMethods<crate::DomTypeHolder> for IDBCursor {
+ 
+         IDBRequest::execute_async(
+             cx,
+-            &effective_object_store,
++            self,
+             |callback| {
+                 AsyncOperation::ReadWrite(AsyncReadWriteOperation::RemoveItem {
+                     callback,
+diff --git a/components/script/dom/indexeddb/idbindex.rs b/components/script/dom/indexeddb/idbindex.rs
+index 67f5df0b1f6067c7b5523282f236315c416625b9..3b0bd8f0207cfe4e617f52afd5ed8565e377aa0f 100644
+--- a/components/script/dom/indexeddb/idbindex.rs
++++ b/components/script/dom/indexeddb/idbindex.rs
+@@ -6,6 +6,7 @@ use js::context::JSContext;
+ use js::conversions::ToJSValConvertible;
+ use js::gc::MutableHandleValue;
+ use js::rust::HandleValue;
++use profile_traits::generic_callback::GenericCallback;
+ use script_bindings::cell::DomRefCell;
+ use script_bindings::codegen::GenericBindings::IDBIndexBinding::IDBIndexMethods;
+ use script_bindings::codegen::GenericBindings::IDBTransactionBinding::IDBTransactionMode;
+@@ -13,7 +14,10 @@ use script_bindings::domstring::TracedDOMString;
+ use script_bindings::error::{Error, ErrorResult, Fallible};
+ use script_bindings::reflector::{Reflector, reflect_dom_object};
+ use script_bindings::str::DOMString;
+-use storage_traits::indexeddb::{AsyncOperation, AsyncReadOnlyOperation};
++use serde::{Deserialize, Serialize};
++use storage_traits::indexeddb::{
++    AsyncOperation, AsyncReadOnlyOperation, BackendResult, IndexedDBKeyRange,
++};
+ 
+ use crate::dom::bindings::codegen::Bindings::IDBCursorBinding::IDBCursorDirection;
+ use crate::dom::bindings::refcounted::Trusted;
+@@ -24,7 +28,7 @@ use crate::dom::idbobjectstore::KeyPath;
+ use crate::dom::indexeddb::idbcursor::{IDBCursor, IterationParam, ObjectStoreOrIndex};
+ use crate::dom::indexeddb::idbcursorwithvalue::IDBCursorWithValue;
+ use crate::dom::indexeddb::idbobjectstore::IDBObjectStore;
+-use crate::dom::indexeddb::idbrequest::IDBRequest;
++use crate::dom::indexeddb::idbrequest::{IDBRequest, IdbResult};
+ use crate::dom::indexeddb::key::convert_value_to_key_range;
+ 
+ #[dom_struct]
+@@ -81,6 +85,71 @@ impl IDBIndex {
+         DomRoot::from_ref(&self.object_store)
+     }
+ 
++    pub(crate) fn key_path(&self) -> &KeyPath {
++        &self.key_path
++    }
++
++    pub(crate) fn multi_entry(&self) -> bool {
++        self.multi_entry
++    }
++
++    fn check_transaction_active(&self) -> ErrorResult {
++        let transaction = self.object_store.transaction();
++        if !transaction.is_active() || !transaction.is_usable() {
++            return Err(Error::TransactionInactive(Some(
++                "Transaction is not active".to_owned(),
++            )));
++        }
++        Ok(())
++    }
++
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-get>
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-getkey>
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-getall>
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-getallkeys>
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-count>
++    fn query<T, F>(
++        &self,
++        cx: &mut JSContext,
++        query: HandleValue,
++        null_disallowed: bool,
++        operation: F,
++    ) -> Fallible<DomRoot<IDBRequest>>
++    where
++        T: Into<IdbResult> + for<'a> Deserialize<'a> + Serialize + Send + Sync + 'static,
++        F: FnOnce(
++            GenericCallback<BackendResult<T>>,
++            String,
++            IndexedDBKeyRange,
++        ) -> AsyncReadOnlyOperation,
++    {
++        // Step 1. Let transaction be this’s transaction.
++        // Step 2. Let index be this’s index.
++        // Step 3. If index or index’s object store has been deleted, throw an
++        // "InvalidStateError" DOMException.
++        self.verify_not_deleted()?;
++
++        // Step 4. If transaction’s state is not active, then throw a "TransactionInactiveError"
++        // DOMException.
++        self.check_transaction_active()?;
++
++        // Step 5. Let range be the result of converting a value to a key range with query (and
++        // true, for get() and getKey()). Rethrow any exceptions.
++        let range = convert_value_to_key_range(cx, query, Some(null_disallowed))?;
++
++        // Step 6. Let operation be an algorithm to run the query on index with range.
++        // Step 7. Return the result (an IDBRequest) of running asynchronously execute a request
++        // with this and operation.
++        let index_name = self.name.borrow().to_string();
++        IDBRequest::execute_async(
++            cx,
++            self,
++            |callback| AsyncOperation::ReadOnly(operation(callback, index_name, range)),
++            None,
++            None,
++        )
++    }
++
+     pub(crate) fn verify_not_deleted(&self) -> ErrorResult {
+         let stored_name = self.name.borrow().clone().root();
+         let transaction = self.object_store.transaction();
+@@ -112,11 +181,7 @@ impl IDBIndex {
+         self.verify_not_deleted()?;
+ 
+         // Step 3. If transaction is not active, throw a "TransactionInactiveError" DOMException.
+-        if !transaction.is_active() || !transaction.is_usable() {
+-            return Err(Error::TransactionInactive(Some(
+-                "Transaction is not active".to_owned(),
+-            )));
+-        }
++        self.check_transaction_active()?;
+ 
+         // Step 4. Let range be the result of running the steps to convert a value to a key range with query.
+         let range = convert_value_to_key_range(cx, query, Some(false))?;
+@@ -156,7 +221,7 @@ impl IDBIndex {
+ 
+         IDBRequest::execute_async(
+             cx,
+-            &self.object_store,
++            self,
+             |callback| {
+                 AsyncOperation::ReadOnly(AsyncReadOnlyOperation::Iterate {
+                     callback,
+@@ -258,6 +323,73 @@ impl IDBIndexMethods<crate::DomTypeHolder> for IDBIndex {
+         }
+     }
+ 
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-get>
++    fn Get(&self, cx: &mut JSContext, query: HandleValue) -> Fallible<DomRoot<IDBRequest>> {
++        self.query(cx, query, true, |callback, index_name, key_range| {
++            AsyncReadOnlyOperation::IndexGetItem {
++                callback,
++                index_name,
++                key_range,
++            }
++        })
++    }
++
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-getkey>
++    fn GetKey(&self, cx: &mut JSContext, query: HandleValue) -> Fallible<DomRoot<IDBRequest>> {
++        self.query(cx, query, true, |callback, index_name, key_range| {
++            AsyncReadOnlyOperation::IndexGetKey {
++                callback,
++                index_name,
++                key_range,
++            }
++        })
++    }
++
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-getall>
++    fn GetAll(
++        &self,
++        cx: &mut JSContext,
++        query: HandleValue,
++        count: Option<u32>,
++    ) -> Fallible<DomRoot<IDBRequest>> {
++        self.query(cx, query, false, |callback, index_name, key_range| {
++            AsyncReadOnlyOperation::IndexGetAllItems {
++                callback,
++                index_name,
++                key_range,
++                count,
++            }
++        })
++    }
++
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-getallkeys>
++    fn GetAllKeys(
++        &self,
++        cx: &mut JSContext,
++        query: HandleValue,
++        count: Option<u32>,
++    ) -> Fallible<DomRoot<IDBRequest>> {
++        self.query(cx, query, false, |callback, index_name, key_range| {
++            AsyncReadOnlyOperation::IndexGetAllKeys {
++                callback,
++                index_name,
++                key_range,
++                count,
++            }
++        })
++    }
++
++    /// <https://w3c.github.io/IndexedDB/#dom-idbindex-count>
++    fn Count(&self, cx: &mut JSContext, query: HandleValue) -> Fallible<DomRoot<IDBRequest>> {
++        self.query(cx, query, false, |callback, index_name, key_range| {
++            AsyncReadOnlyOperation::IndexCount {
++                callback,
++                index_name,
++                key_range,
++            }
++        })
++    }
++
+     /// <https://www.w3.org/TR/IndexedDB-3/#dom-idbindex-opencursor>
+     fn OpenCursor(
+         &self,
+diff --git a/components/script/dom/indexeddb/idbobjectstore.rs b/components/script/dom/indexeddb/idbobjectstore.rs
+index 5183a2dd518525e3ff4247bf52fe67f2f689303a..9f5165e54d976fc2881342fda3bc6cb1ab9c4726 100644
+--- a/components/script/dom/indexeddb/idbobjectstore.rs
++++ b/components/script/dom/indexeddb/idbobjectstore.rs
+@@ -10,16 +10,17 @@ use js::conversions::ToJSValConvertible;
+ use js::gc::MutableHandleValue;
+ use js::jsval::NullValue;
+ use js::rust::HandleValue;
++use profile_traits::generic_callback::GenericCallback;
+ use script_bindings::cell::DomRefCell;
+ use script_bindings::codegen::GenericBindings::IDBObjectStoreBinding::IDBIndexParameters;
+ use script_bindings::codegen::GenericUnionTypes::StringOrStringSequence;
+ use script_bindings::domstring::TracedDOMString;
+ use script_bindings::error::ErrorResult;
+ use script_bindings::reflector::{Reflector, reflect_dom_object};
+-use servo_base::generic_channel::{GenericSend, GenericSender};
++use servo_base::generic_channel::{GenericSend, GenericSender, SendError};
+ use storage_traits::indexeddb::{
+     self, AsyncOperation, AsyncReadOnlyOperation, AsyncReadWriteOperation, AsyncSchemaOperation,
+-    IndexedDBKeyType, IndexedDBThreadMsg,
++    IndexPopulationRequest, IndexedDBKeyType, IndexedDBThreadMsg,
+ };
+ 
+ use crate::dom::bindings::codegen::Bindings::IDBCursorBinding::IDBCursorDirection;
+@@ -45,8 +46,9 @@ use crate::dom::indexeddb::idbrequest::IDBRequest;
+ use crate::dom::indexeddb::idbtransaction::IDBTransaction;
+ use crate::dom::indexeddb::key::{
+     ExtractionResult, can_inject_key_into_value, convert_value_to_key, convert_value_to_key_range,
+-    extract_key, inject_key_into_value, is_valid_key_path,
++    extract_index_key, extract_key, inject_key_into_value, is_valid_key_path,
+ };
++use crate::realms::enter_auto_realm;
+ 
+ #[derive(Clone, JSTraceable, MallocSizeOf)]
+ pub enum KeyPath {
+@@ -318,6 +320,67 @@ impl IDBObjectStore {
+         Some(next as i64)
+     }
+ 
++    /// Extracts the key of `value` in each index of this object store, omitting indexes in which
++    /// it has no valid key.
++    pub(crate) fn index_keys(
++        &self,
++        cx: &mut JSContext,
++        value: HandleValue,
++    ) -> Vec<(String, IndexedDBKeyType)> {
++        let indexes: Vec<_> = self
++            .index_set
++            .borrow()
++            .iter()
++            .map(|(name, index)| (name.to_string(), index.as_rooted()))
++            .collect();
++        indexes
++            .into_iter()
++            .filter_map(|(name, index)| {
++                extract_index_key(cx, value, index.key_path(), index.multi_entry())
++                    .map(|key| (name, key))
++            })
++            .collect()
++    }
++
++    fn index_population_callback(
++        &self,
++        key_path: indexeddb::KeyPath,
++        multi_entry: bool,
++    ) -> GenericCallback<IndexPopulationRequest> {
++        let trusted_store = Trusted::new(self);
++        let task_source = self
++            .global()
++            .task_manager()
++            .database_access_task_source()
++            .to_sendable();
++        GenericCallback::new(move |request: Result<IndexPopulationRequest, SendError>| {
++            let Ok(request) = request else {
++                return;
++            };
++            let trusted_store = trusted_store.clone();
++            let key_path = key_path.clone();
++            task_source.queue(task!(populate_index: move |cx| {
++                let store = trusted_store.root();
++                let global = store.global();
++                let key_path = KeyPath::from(key_path);
++                let mut realm = enter_auto_realm(cx, &*store);
++                let cx: &mut JSContext = &mut realm;
++                let keys = request
++                    .values
++                    .into_iter()
++                    .map(|value| {
++                        rooted!(&in(cx) let mut value_js = NullValue());
++                        let data = postcard::from_bytes(&value).ok()?;
++                        structuredclone::read(cx, &global, data, value_js.handle_mut()).ok()?;
++                        extract_index_key(cx, value_js.handle(), &key_path, multi_entry)
++                    })
++                    .collect();
++                let _ = request.sender.send(keys);
++            }));
++        })
++        .expect("Could not create GenericCallback")
++    }
++
+     /// <https://www.w3.org/TR/IndexedDB-3/#object-store-in-line-keys>
+     pub(crate) fn uses_inline_keys(&self) -> bool {
+         self.key_path.is_some()
+@@ -468,6 +531,7 @@ impl IDBObjectStore {
+             },
+             None => structuredclone::write(cx, cloned_js_value.handle(), None)?,
+         };
++        let index_keys = self.index_keys(cx, cloned_js_value.handle());
+         let Ok(serialized_value) = postcard::to_stdvec(&cloned_value) else {
+             return Err(Error::InvalidState(None));
+         };
+@@ -483,6 +547,7 @@ impl IDBObjectStore {
+                     value: serialized_value,
+                     should_overwrite: !no_overwrite,
+                     key_generator_current_number: key_generator_current_number_for_put,
++                    index_keys,
+                 })
+             },
+             None,
+@@ -1029,6 +1094,8 @@ impl IDBObjectStoreMethods<crate::DomTypeHolder> for IDBObjectStore {
+         // If multiEntry is set, set index’s multiEntry flag.
+         let operation = AsyncSchemaOperation::CreateIndex {
+             callback: self.transaction.create_abort_callback(),
++            populate_callback: self
++                .index_population_callback(key_path.clone().into(), options.multiEntry),
+             index_name: name.to_string(),
+             key_path: key_path.clone().into(),
+             unique: options.unique,
+diff --git a/components/script/dom/indexeddb/idbopendbrequest.rs b/components/script/dom/indexeddb/idbopendbrequest.rs
+index 7726e918bb0fc8bd5bd68b9352e3e15c8ce15959..261c2343004eef6c2cee290b5b196878896ce374 100644
+--- a/components/script/dom/indexeddb/idbopendbrequest.rs
++++ b/components/script/dom/indexeddb/idbopendbrequest.rs
+@@ -113,7 +113,7 @@ pub struct IDBOpenDBRequest {
+ impl IDBOpenDBRequest {
+     pub fn new_inherited() -> IDBOpenDBRequest {
+         IDBOpenDBRequest {
+-            idbrequest: IDBRequest::new_inherited(),
++            idbrequest: IDBRequest::new_inherited(None),
+             pending_connection: Default::default(),
+             id: Uuid::new_v4(),
+         }
+diff --git a/components/script/dom/indexeddb/idbrequest.rs b/components/script/dom/indexeddb/idbrequest.rs
+index ec7de90e1cf98e50d6ea491fc9d07cc379d7e552..e79901d94bbbfc46cf0f78aadc3a297b75294e3a 100644
+--- a/components/script/dom/indexeddb/idbrequest.rs
++++ b/components/script/dom/indexeddb/idbrequest.rs
+@@ -26,23 +26,63 @@ use crate::dom::bindings::codegen::Bindings::IDBRequestBinding::{
+     IDBRequestMethods, IDBRequestReadyState,
+ };
+ use crate::dom::bindings::codegen::Bindings::IDBTransactionBinding::IDBTransactionMode;
++use crate::dom::bindings::codegen::UnionTypes::IDBObjectStoreOrIDBIndexOrIDBCursor;
+ use crate::dom::bindings::error::{Error, Fallible, create_dom_exception};
+ use crate::dom::bindings::inheritance::Castable;
+ use crate::dom::bindings::refcounted::Trusted;
+ use crate::dom::bindings::reflector::DomGlobal;
+-use crate::dom::bindings::root::{DomRoot, MutNullableDom};
++use crate::dom::bindings::root::{Dom, DomRoot, MutNullableDom};
+ use crate::dom::bindings::structuredclone;
+ use crate::dom::domexception::DOMException;
+ use crate::dom::event::{Event, EventBubbles, EventCancelable};
+ use crate::dom::eventtarget::EventTarget;
+ use crate::dom::globalscope::GlobalScope;
+-use crate::dom::indexeddb::idbcursor::{IterationParam, iterate_cursor};
++use crate::dom::indexeddb::idbcursor::{IDBCursor, IterationParam, iterate_cursor};
+ use crate::dom::indexeddb::idbcursorwithvalue::IDBCursorWithValue;
++use crate::dom::indexeddb::idbindex::IDBIndex;
+ use crate::dom::indexeddb::idbobjectstore::IDBObjectStore;
+ use crate::dom::indexeddb::idbtransaction::IDBTransaction;
+ use crate::dom::indexeddb::key::key_type_to_jsval;
+ use crate::realms::enter_auto_realm;
+ 
++/// <https://w3c.github.io/IndexedDB/#request-source>
++#[derive(JSTraceable, MallocSizeOf)]
++#[cfg_attr(crown, crown::unrooted_must_root_lint::must_root)]
++pub(crate) enum IDBRequestSource {
++    ObjectStore(Dom<IDBObjectStore>),
++    Index(Dom<IDBIndex>),
++    Cursor(Dom<IDBCursor>),
++}
++
++impl IDBRequestSource {
++    /// The object store that requests with this source operate on.
++    fn object_store(&self) -> DomRoot<IDBObjectStore> {
++        match self {
++            IDBRequestSource::ObjectStore(store) => store.as_rooted(),
++            IDBRequestSource::Index(index) => index.object_store(),
++            IDBRequestSource::Cursor(cursor) => cursor.effective_object_store(),
++        }
++    }
++}
++
++impl From<&IDBObjectStore> for IDBRequestSource {
++    fn from(store: &IDBObjectStore) -> Self {
++        IDBRequestSource::ObjectStore(Dom::from_ref(store))
++    }
++}
++
++impl From<&IDBIndex> for IDBRequestSource {
++    fn from(index: &IDBIndex) -> Self {
++        IDBRequestSource::Index(Dom::from_ref(index))
++    }
++}
++
++impl From<&IDBCursor> for IDBRequestSource {
++    fn from(cursor: &IDBCursor) -> Self {
++        IDBRequestSource::Cursor(Dom::from_ref(cursor))
++    }
++}
++
+ #[derive(Clone)]
+ struct RequestListener {
+     request: Trusted<IDBRequest>,
+@@ -305,15 +345,15 @@ impl RequestListener {
+ 
+             Self::send_request_handled(cx, &transaction, self.request_id);
+         } else {
+-            // FIXME:(arihant2math) dispatch correct error
++            let error = match result {
++                Err(BackendError::Constraint) => Error::Constraint(Some(
++                    "A uniqueness constraint of an index was violated".to_owned(),
++                )),
++                // FIXME:(arihant2math) dispatch correct error
++                _ => Error::Data(None),
++            };
+             // Substep 2
+-            Self::handle_async_request_error(
+-                &global,
+-                cx,
+-                request,
+-                Error::Data(None),
+-                self.request_id,
+-            );
++            Self::handle_async_request_error(&global, cx, request, error, self.request_id);
+         }
+     }
+ 
+@@ -400,30 +440,36 @@ pub struct IDBRequest {
+     #[ignore_malloc_size_of = "mozjs"]
+     result: Heap<JSVal>,
+     error: MutNullableDom<DOMException>,
+-    source: MutNullableDom<IDBObjectStore>,
++    source: Option<IDBRequestSource>,
+     transaction: MutNullableDom<IDBTransaction>,
+     ready_state: Cell<IDBRequestReadyState>,
+ }
+ 
+ impl IDBRequest {
+-    pub fn new_inherited() -> IDBRequest {
++    #[cfg_attr(crown, expect(crown::unrooted_must_root))]
++    pub(crate) fn new_inherited(source: Option<IDBRequestSource>) -> IDBRequest {
+         IDBRequest {
+             eventtarget: EventTarget::new_inherited(),
+ 
+             result: Heap::default(),
+             error: Default::default(),
+-            source: Default::default(),
++            source,
+             transaction: Default::default(),
+             ready_state: Cell::new(IDBRequestReadyState::Pending),
+         }
+     }
+ 
+-    pub fn new(cx: &mut JSContext, global: &GlobalScope) -> DomRoot<IDBRequest> {
+-        reflect_dom_object(cx, Box::new(IDBRequest::new_inherited()), global)
+-    }
+-
+-    pub fn set_source(&self, source: Option<&IDBObjectStore>) {
+-        self.source.set(source);
++    #[cfg_attr(crown, expect(crown::unrooted_must_root))]
++    fn new(
++        cx: &mut JSContext,
++        global: &GlobalScope,
++        source: IDBRequestSource,
++    ) -> DomRoot<IDBRequest> {
++        reflect_dom_object(
++            cx,
++            Box::new(IDBRequest::new_inherited(Some(source))),
++            global,
++        )
+     }
+ 
+     pub fn set_ready_state_done(&self) {
+@@ -465,9 +511,10 @@ impl IDBRequest {
+     }
+ 
+     // https://www.w3.org/TR/IndexedDB-3/#asynchronously-execute-a-request
+-    pub fn execute_async<T, F>(
++    #[cfg_attr(crown, expect(crown::unrooted_must_root))]
++    pub(crate) fn execute_async<T, F>(
+         cx: &mut JSContext,
+-        source: &IDBObjectStore,
++        source: impl Into<IDBRequestSource>,
+         operation_fn: F,
+         request: Option<DomRoot<IDBRequest>>,
+         iteration_param: Option<IterationParam>,
+@@ -476,8 +523,10 @@ impl IDBRequest {
+         T: Into<IdbResult> + for<'a> Deserialize<'a> + Serialize + Send + Sync + 'static,
+         F: FnOnce(GenericCallback<BackendResult<T>>) -> AsyncOperation,
+     {
++        let source = source.into();
++        let object_store = source.object_store();
+         // Step 1: Let transaction be the transaction associated with source.
+-        let transaction = source.transaction();
++        let transaction = object_store.transaction();
+         let global = transaction.global();
+         // Step 2: Assert: transaction is active.
+         if !transaction.is_active() || !transaction.is_usable() {
+@@ -488,8 +537,7 @@ impl IDBRequest {
+ 
+         // Step 3: If request was not given, let request be a new request with source as source.
+         let request = request.unwrap_or_else(|| {
+-            let new_request = IDBRequest::new(cx, &global);
+-            new_request.set_source(Some(source));
++            let new_request = IDBRequest::new(cx, &global, source);
+             new_request.set_transaction(&transaction);
+             new_request
+         });
+@@ -555,7 +603,7 @@ impl IDBRequest {
+             .send(IndexedDBThreadMsg::Async(
+                 global.origin().immutable().clone(),
+                 String::from(transaction.get_db_name()),
+-                String::from(source.get_name()),
++                String::from(object_store.get_name()),
+                 transaction.get_serial_number(),
+                 request_id,
+                 transaction_mode,
+@@ -601,8 +649,18 @@ impl IDBRequestMethods<crate::DomTypeHolder> for IDBRequest {
+     }
+ 
+     /// <https://www.w3.org/TR/IndexedDB-3/#dom-idbrequest-source>
+-    fn GetSource(&self) -> Option<DomRoot<IDBObjectStore>> {
+-        self.source.get()
++    fn GetSource(&self) -> Option<IDBObjectStoreOrIDBIndexOrIDBCursor> {
++        Some(match self.source.as_ref()? {
++            IDBRequestSource::ObjectStore(store) => {
++                IDBObjectStoreOrIDBIndexOrIDBCursor::IDBObjectStore(store.as_rooted())
++            },
++            IDBRequestSource::Index(index) => {
++                IDBObjectStoreOrIDBIndexOrIDBCursor::IDBIndex(index.as_rooted())
++            },
++            IDBRequestSource::Cursor(cursor) => {
++                IDBObjectStoreOrIDBIndexOrIDBCursor::IDBCursor(cursor.as_rooted())
++            },
++        })
+     }
+ 
+     /// <https://www.w3.org/TR/IndexedDB-3/#dom-idbrequest-transaction>
+diff --git a/components/script/dom/indexeddb/idbtransaction.rs b/components/script/dom/indexeddb/idbtransaction.rs
+index 2204245f8112a4184935cdef8f57988c712c8619..6ad98a8fc942b47b7f8ffa86b08eb74d054d333d 100644
+--- a/components/script/dom/indexeddb/idbtransaction.rs
++++ b/components/script/dom/indexeddb/idbtransaction.rs
+@@ -329,6 +329,9 @@ impl IDBTransaction {
+                 let this = this.root();
+                 let message = message.expect("Could not unwrap message");
+                 match message.result {
++                    // A failed schema operation (e.g. createIndex violating a uniqueness
++                    // constraint) may abort the transaction while its commit is pending.
++                    Ok(()) if this.abort_initiated.get() => {}
+                     Ok(()) => {
+                         this.finalize_commit();
+                     }
+@@ -573,6 +576,9 @@ impl IDBTransaction {
+             .dom_manipulation_task_source()
+             .queue(task!(send_abort_notification: move |cx| {
+                 let this = this.root();
++                if this.finished.get() {
++                    return;
++                }
+                 this.active.set(false);
+                 if this.mode == IDBTransactionMode::Versionchange {
+                     if let Some(old_version) = this.version_change_old_version.get() {
+diff --git a/components/script/dom/indexeddb/key.rs b/components/script/dom/indexeddb/key.rs
+index 8810fb1b06e50cec4ec69d7c4a31e5b561e7b272..909adae12b48d08f74580f0fcbf9d2fdb82c4941 100644
+--- a/components/script/dom/indexeddb/key.rs
++++ b/components/script/dom/indexeddb/key.rs
+@@ -14,8 +14,8 @@ use js::jsapi::{
+ };
+ use js::jsval::{DoubleValue, ObjectValue, UndefinedValue};
+ use js::rust::wrappers2::{
+-    GetArrayLength, IsArrayObject, JS_HasOwnPropertyById, JS_IndexToId, JS_IsIdentifier,
+-    NewDateObject, ObjectIsDate, SameValue,
++    GetArrayLength, IsArrayObject, JS_ClearPendingException, JS_HasOwnPropertyById,
++    JS_IndexToId, JS_IsIdentifier, NewDateObject, ObjectIsDate, SameValue,
+ };
+ use js::rust::{HandleValue, MutableHandleValue};
+ use js::typedarray::{ArrayBuffer, ArrayBufferU8, ArrayBufferView};
+@@ -379,6 +379,64 @@ pub fn convert_value_to_key(
+     Ok(ConversionResult::Invalid)
+ }
+ 
++/// <https://w3c.github.io/IndexedDB/#convert-a-value-to-a-multientry-key>
++#[expect(unsafe_code)]
++fn convert_value_to_multientry_key(
++    cx: &mut JSContext,
++    input: HandleValue,
++) -> Result<ConversionResult, Error> {
++    // Step 1. If input is an Array exotic object, then:
++    let mut is_array = false;
++    if input.is_object() && unsafe { !IsArrayObject(cx, input, &mut is_array) } {
++        return Err(Error::JSFailed);
++    }
++    if !is_array {
++        // Step 2. Otherwise, return the result of converting a value to a key with argument
++        // input. Rethrow any exceptions.
++        return convert_value_to_key(cx, input, None);
++    }
++
++    rooted!(&in(cx) let object = input.to_object());
++    // Step 1.1. Let len be ? ToLength( ? Get(input, "length")).
++    let mut len = 0;
++    if unsafe { !GetArrayLength(cx, object.handle(), &mut len) } {
++        return Err(Error::JSFailed);
++    }
++    // Step 1.2. Let seen be a new set containing only input.
++    let seen = vec![input];
++    // Step 1.3. Let keys be a new empty list.
++    let mut keys: Vec<IndexedDBKeyType> = vec![];
++    // Step 1.4. Let index be 0.
++    // Step 1.5. While index is less than len:
++    for index in 0..len {
++        // Step 1.5.1. Let entry be Get(input, index).
++        rooted!(&in(cx) let mut id: PropertyKey);
++        rooted!(&in(cx) let mut entry = UndefinedValue());
++        let got_entry = unsafe {
++            JS_IndexToId(cx, index, id.handle_mut()) &&
++                JS_GetPropertyById(cx, object.handle(), id.handle(), entry.handle_mut())
++        };
++        // Step 1.5.2. If entry is not an abrupt completion, then:
++        let key = if got_entry {
++            // Step 1.5.2.1. Let key be the result of converting a value to a key with
++            // arguments entry and seen.
++            convert_value_to_key(cx, entry.handle(), Some(seen.clone()))
++        } else {
++            Err(Error::JSFailed)
++        };
++        // Step 1.5.2.2. If key is not invalid or an abrupt completion, and there is no item in
++        // keys equal to key, then append key to keys.
++        match key {
++            Ok(ConversionResult::Valid(key)) if !keys.contains(&key) => keys.push(key),
++            Ok(_) => {},
++            Err(_) => unsafe { JS_ClearPendingException(cx) },
++        }
++        // Step 1.5.3. Increase index by 1.
++    }
++    // Step 1.6. Return a new array key with value keys.
++    Ok(ConversionResult::Valid(IndexedDBKeyType::Array(keys)))
++}
++
+ /// <https://www.w3.org/TR/IndexedDB-3/#convert-a-value-to-a-key-range>
+ pub fn convert_value_to_key_range(
+     cx: &mut JSContext,
+@@ -423,6 +481,9 @@ pub(crate) fn map_backend_error_to_dom_error(error: BackendError) -> Error {
+             quota: None,
+             requested: None,
+         },
++        BackendError::Constraint => Error::Constraint(Some(
++            "A uniqueness constraint of an index was violated".to_owned(),
++        )),
+         BackendError::DbErr(details) => {
+             Error::Operation(Some(format!("IndexedDB open failed: {details}")))
+         },
+@@ -788,6 +849,26 @@ pub(crate) fn inject_key_into_value(
+     Ok(true)
+ }
+ 
++/// <https://w3c.github.io/IndexedDB/#store-a-record-into-an-object-store>
++/// Steps 5.1 and 5.2: extracts the key of `value` in an index, returning `None` if it is an
++/// exception, invalid, or failure.
++#[expect(unsafe_code)]
++pub(crate) fn extract_index_key(
++    cx: &mut JSContext,
++    value: HandleValue,
++    key_path: &KeyPath,
++    multi_entry: bool,
++) -> Option<IndexedDBKeyType> {
++    match extract_key(cx, value, key_path, Some(multi_entry)) {
++        Ok(ExtractionResult::Key(key)) => Some(key),
++        Ok(ExtractionResult::Invalid | ExtractionResult::Failure) => None,
++        Err(_) => {
++            unsafe { JS_ClearPendingException(cx) };
++            None
++        },
++    }
++}
++
+ /// <https://www.w3.org/TR/IndexedDB-3/#extract-a-key-from-a-value-using-a-key-path>
+ pub(crate) fn extract_key(
+     cx: &mut JSContext,
+@@ -808,16 +889,14 @@ pub(crate) fn extract_key(
+     // Step 3. Let key be the result of running the steps to convert a value to a key with r if the
+     // multiEntry flag is unset, and the result of running the steps to convert a value to a
+     // multiEntry key with r otherwise. Rethrow any exceptions.
+-    let key = match multi_entry {
+-        Some(true) => {
+-            // TODO: implement convert_value_to_multientry_key
+-            unimplemented!("multiEntry keys are not yet supported");
+-        },
+-        _ => match convert_value_to_key(cx, r.handle(), None)? {
+-            ConversionResult::Valid(key) => key,
+-            // Step 4. If key is invalid, return invalid.
+-            ConversionResult::Invalid => return Ok(ExtractionResult::Invalid),
+-        },
++    let key = if multi_entry == Some(true) {
++        convert_value_to_multientry_key(cx, r.handle())?
++    } else {
++        convert_value_to_key(cx, r.handle(), None)?
++    };
++    // Step 4. If key is invalid, return invalid.
++    let ConversionResult::Valid(key) = key else {
++        return Ok(ExtractionResult::Invalid);
+     };
+ 
+     // Step 5. Return key.
+diff --git a/components/script_bindings/codegen/Bindings.conf b/components/script_bindings/codegen/Bindings.conf
+index 8c9c17aa7a7ed6c0ef439b525be81c915c492713..2ad0990f7907431a6a713673399d0f84c97e7c3c 100644
+--- a/components/script_bindings/codegen/Bindings.conf
++++ b/components/script_bindings/codegen/Bindings.conf
+@@ -1102,7 +1102,7 @@ DOMInterfaces = {
+ },
+ 
+ 'IDBIndex': {
+-    'cx': ['KeyPath', 'OpenCursor', 'OpenKeyCursor'],
++    'cx': ['Count', 'Get', 'GetAll', 'GetAllKeys', 'GetKey', 'KeyPath', 'OpenCursor', 'OpenKeyCursor'],
+ },
+ 
+ 'IDBKeyRange': {
+diff --git a/components/script_bindings/webidls/IDBIndex.webidl b/components/script_bindings/webidls/IDBIndex.webidl
+index 8767269f006fcab82c3e5c43b20bbe545979b712..ae803873f4d25a49eba5675c3c646ed3591de8e7 100644
+--- a/components/script_bindings/webidls/IDBIndex.webidl
++++ b/components/script_bindings/webidls/IDBIndex.webidl
+@@ -15,14 +15,18 @@ interface IDBIndex {
+   readonly attribute boolean multiEntry;
+   readonly attribute boolean unique;
+ 
+-  // [NewObject] IDBRequest get(any query);
+-  // [NewObject] IDBRequest getKey(any query);
++  [NewObject, Throws] IDBRequest get(any query);
++  [NewObject, Throws] IDBRequest getKey(any query);
+   // [NewObject] IDBRequest getAll(optional any queryOrOptions,
+   //                               optional [EnforceRange] unsigned long count);
++  [NewObject, Throws] IDBRequest getAll(optional any query,
++                                        optional [EnforceRange] unsigned long count);
+   // [NewObject] IDBRequest getAllKeys(optional any queryOrOptions,
+   //                                   optional [EnforceRange] unsigned long count);
++  [NewObject, Throws] IDBRequest getAllKeys(optional any query,
++                                            optional [EnforceRange] unsigned long count);
+   // [NewObject] IDBRequest getAllRecords(optional IDBGetAllOptions options = {});
+-  // [NewObject] IDBRequest count(optional any query);
++  [NewObject, Throws] IDBRequest count(optional any query);
+ 
+   [NewObject, Throws] IDBRequest openCursor(optional any query,
+                                     optional IDBCursorDirection direction = "next");
+diff --git a/components/script_bindings/webidls/IDBRequest.webidl b/components/script_bindings/webidls/IDBRequest.webidl
+index 0e09cd6827c41b1e1f11155eeb207bc43a3f139f..f1714ada456256fcd43ad4a3e3ecf81290085c42 100644
+--- a/components/script_bindings/webidls/IDBRequest.webidl
++++ b/components/script_bindings/webidls/IDBRequest.webidl
+@@ -12,8 +12,7 @@
+ interface IDBRequest : EventTarget {
+   [Throws] readonly attribute any result;
+   [Throws] readonly attribute DOMException? error;
+-  // readonly attribute (IDBObjectStore or IDBIndex or IDBCursor)? source;
+-  readonly attribute IDBObjectStore? source;
++  readonly attribute (IDBObjectStore or IDBIndex or IDBCursor)? source;
+   readonly attribute IDBTransaction? transaction;
+   readonly attribute IDBRequestReadyState readyState;
+ 
+diff --git a/components/shared/storage/indexeddb.rs b/components/shared/storage/indexeddb.rs
+index b2da50e386b9f499049acd4d81fc2f008e9256fa..5c1fd2c8488f31187855c34df4ef6417b2b8cb69 100644
+--- a/components/shared/storage/indexeddb.rs
++++ b/components/shared/storage/indexeddb.rs
+@@ -34,6 +34,8 @@ pub enum BackendError {
+     QuotaExceeded,
+     /// The transaction was aborted
+     Abort,
++    /// A uniqueness constraint of an index was violated
++    Constraint,
+ 
+     DbErr(DbError),
+ }
+@@ -51,6 +53,7 @@ impl Display for BackendError {
+             BackendError::StoreNotFound => write!(f, "StoreNotFound"),
+             BackendError::QuotaExceeded => write!(f, "QuotaExceeded"),
+             BackendError::Abort => write!(f, "Abort"),
++            BackendError::Constraint => write!(f, "Constraint"),
+             BackendError::DbErr(err) => write!(f, "{err}"),
+         }
+     }
+@@ -276,6 +279,15 @@ pub struct IndexedDBObjectStore {
+     pub indexes: Vec<IndexedDBIndex>,
+ }
+ 
++/// Sent to script when an index is created on a non-empty object store
++#[derive(Debug, Deserialize, MallocSizeOf, Serialize)]
++pub struct IndexPopulationRequest {
++    /// The serialized values of the records in the object store.
++    pub values: Vec<Vec<u8>>,
++    /// Receives the index key of each value
++    pub sender: GenericSender<Vec<Option<IndexedDBKeyType>>>,
++}
++
+ #[derive(Clone, Debug, Deserialize, MallocSizeOf, PartialEq, Serialize)]
+ pub enum PutItemResult {
+     Key(IndexedDBKeyType),
+@@ -313,6 +325,36 @@ pub enum AsyncReadOnlyOperation {
+         callback: GenericCallback<BackendResult<Vec<IndexedDBRecord>>>,
+         key_range: IndexedDBKeyRange,
+     },
++
++    /// Gets the primary key of the first record in the given index range
++    IndexGetKey {
++        callback: GenericCallback<BackendResult<Option<IndexedDBKeyType>>>,
++        index_name: String,
++        key_range: IndexedDBKeyRange,
++    },
++    /// Gets the value of the first record in the given index range
++    IndexGetItem {
++        callback: GenericCallback<BackendResult<Option<Vec<u8>>>>,
++        index_name: String,
++        key_range: IndexedDBKeyRange,
++    },
++    IndexGetAllKeys {
++        callback: GenericCallback<BackendResult<Vec<IndexedDBKeyType>>>,
++        index_name: String,
++        key_range: IndexedDBKeyRange,
++        count: Option<u32>,
++    },
++    IndexGetAllItems {
++        callback: GenericCallback<BackendResult<Vec<Vec<u8>>>>,
++        index_name: String,
++        key_range: IndexedDBKeyRange,
++        count: Option<u32>,
++    },
++    IndexCount {
++        callback: GenericCallback<BackendResult<u64>>,
++        index_name: String,
++        key_range: IndexedDBKeyRange,
++    },
+ }
+ 
+ impl AsyncReadOnlyOperation {
+@@ -324,6 +366,11 @@ impl AsyncReadOnlyOperation {
+             Self::GetAllItems { callback, .. } => callback.send(Err(error)),
+             Self::Count { callback, .. } => callback.send(Err(error)),
+             Self::Iterate { callback, .. } => callback.send(Err(error)),
++            Self::IndexGetKey { callback, .. } => callback.send(Err(error)),
++            Self::IndexGetItem { callback, .. } => callback.send(Err(error)),
++            Self::IndexGetAllKeys { callback, .. } => callback.send(Err(error)),
++            Self::IndexGetAllItems { callback, .. } => callback.send(Err(error)),
++            Self::IndexCount { callback, .. } => callback.send(Err(error)),
+         };
+     }
+ }
+@@ -338,6 +385,9 @@ pub enum AsyncReadWriteOperation {
+         should_overwrite: bool,
+         /// New object store key generator current number to persist if the put succeeds.
+         key_generator_current_number: Option<i64>,
++        /// The key of the record in each index of the object store, by index name.
++        /// Indexes for which the value has no valid key are omitted.
++        index_keys: Vec<(String, IndexedDBKeyType)>,
+     },
+ 
+     /// Removes the key/value pair for the given key in the associated idb data
+@@ -364,6 +414,8 @@ pub enum AsyncSchemaOperation {
+     /// Creates a new index for the database
+     CreateIndex {
+         callback: GenericCallback<BackendError>,
++        /// Asks script for the index keys of the records already in the object store.
++        populate_callback: GenericCallback<IndexPopulationRequest>,
+         index_name: String,
+         key_path: KeyPath,
+         unique: bool,
+diff --git a/components/storage/indexeddb/engines/sqlite.rs b/components/storage/indexeddb/engines/sqlite.rs
+index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977b607c6ff 100644
+--- a/components/storage/indexeddb/engines/sqlite.rs
++++ b/components/storage/indexeddb/engines/sqlite.rs
+@@ -6,14 +6,19 @@ use std::sync::Arc;
+ 
+ use log::{info, warn};
+ use malloc_size_of::{MallocSizeOf, MallocSizeOfOps};
++use profile_traits::generic_callback::GenericCallback;
+ use rusqlite::{Connection, Error, OptionalExtension, params};
+-use sea_query::{Condition, Expr, ExprTrait, IntoCondition, SqliteQueryBuilder};
++use sea_query::{
++    Condition, Expr, ExprTrait, IntoColumnRef, IntoCondition, Order, SelectStatement,
++    SqliteQueryBuilder,
++};
+ use sea_query_rusqlite::RusqliteBinder;
++use servo_base::generic_channel;
+ use servo_base::threadpool::ThreadPool;
+ use storage_traits::indexeddb::{
+     AsyncOperation, AsyncReadOnlyOperation, AsyncReadWriteOperation, AsyncSchemaOperation,
+-    BackendError, CreateObjectResult, IndexedDBIndex, IndexedDBKeyRange, IndexedDBKeyType,
+-    IndexedDBRecord, IndexedDBTxnMode, KeyPath, PutItemResult,
++    BackendError, CreateObjectResult, IndexPopulationRequest, IndexedDBIndex, IndexedDBKeyRange,
++    IndexedDBKeyType, IndexedDBRecord, IndexedDBTxnMode, KeyPath, PutItemResult,
+ };
+ 
+ use crate::indexeddb::IndexedDBDescription;
+@@ -23,34 +28,56 @@ use crate::shared::{DB_INIT_PRAGMAS, DB_PRAGMAS};
+ mod create;
+ mod database_model;
+ mod encoding;
++mod index_data_model;
+ mod object_data_model;
+ mod object_store_index_model;
+ mod object_store_model;
+ 
+-fn range_to_query(range: IndexedDBKeyRange) -> Condition {
++/// Errors of operations that store records.
++#[derive(Debug)]
++enum StoreError {
++    /// A uniqueness constraint of an index was violated.
++    Constraint,
++    Other(String),
++}
++
++impl From<Error> for StoreError {
++    fn from(error: Error) -> Self {
++        StoreError::Other(format!("{error:?}"))
++    }
++}
++
++impl From<StoreError> for BackendError {
++    fn from(error: StoreError) -> Self {
++        match error {
++            StoreError::Constraint => BackendError::Constraint,
++            StoreError::Other(error) => BackendError::DbErr(error),
++        }
++    }
++}
++
++fn range_to_query<C: IntoColumnRef + Copy>(column: C, range: IndexedDBKeyRange) -> Condition {
+     // Special case for optimization
+     if let Some(singleton) = range.as_singleton() {
+         let encoded = encoding::serialize(singleton);
+-        return Expr::column(object_data_model::Column::Key)
+-            .eq(encoded)
+-            .into_condition();
++        return Expr::column(column).eq(encoded).into_condition();
+     }
+     let mut parts = vec![];
+     if let Some(upper) = range.upper.as_ref() {
+         let upper_bytes = encoding::serialize(upper);
+         let query = if range.upper_open {
+-            Expr::column(object_data_model::Column::Key).lt(upper_bytes)
++            Expr::column(column).lt(upper_bytes)
+         } else {
+-            Expr::column(object_data_model::Column::Key).lte(upper_bytes)
++            Expr::column(column).lte(upper_bytes)
+         };
+         parts.push(query);
+     }
+     if let Some(lower) = range.lower.as_ref() {
+         let lower_bytes = encoding::serialize(lower);
+         let query = if range.lower_open {
+-            Expr::column(object_data_model::Column::Key).gt(lower_bytes)
++            Expr::column(column).gt(lower_bytes)
+         } else {
+-            Expr::column(object_data_model::Column::Key).gte(lower_bytes)
++            Expr::column(column).gte(lower_bytes)
+         };
+         parts.push(query);
+     }
+@@ -140,7 +167,7 @@ impl SqliteEngine {
+         store: object_store_model::Model,
+         key_range: IndexedDBKeyRange,
+     ) -> Result<Option<object_data_model::Model>, Error> {
+-        let query = range_to_query(key_range);
++        let query = range_to_query(object_data_model::Column::Key, key_range);
+         let (sql, values) = sea_query::Query::select()
+             .from(object_data_model::Column::Table)
+             .columns(vec![
+@@ -181,7 +208,7 @@ impl SqliteEngine {
+         key_range: IndexedDBKeyRange,
+         count: Option<u32>,
+     ) -> Result<Vec<object_data_model::Model>, Error> {
+-        let query = range_to_query(key_range);
++        let query = range_to_query(object_data_model::Column::Key, key_range);
+         let mut sql_query = sea_query::Query::select();
+         sql_query
+             .from(object_data_model::Column::Table)
+@@ -234,6 +261,7 @@ impl SqliteEngine {
+             .map(|models| models.into_iter().map(|m| (m.key, m.data)).collect())
+     }
+ 
++    /// <https://w3c.github.io/IndexedDB/#store-a-record-into-an-object-store>
+     fn put_item(
+         connection: &Connection,
+         store: object_store_model::Model,
+@@ -241,48 +269,100 @@ impl SqliteEngine {
+         value: Vec<u8>,
+         should_overwrite: bool,
+         key_generator_current_number: Option<i64>,
+-    ) -> Result<PutItemResult, Error> {
+-        let no_overwrite = !should_overwrite;
++        index_keys: Vec<(String, IndexedDBKeyType)>,
++    ) -> Result<PutItemResult, StoreError> {
++        // If any step fails, the record and index changes are reverted.
++        let transaction = connection.unchecked_transaction()?;
+         let serialized_key: Vec<u8> = encoding::serialize(&key);
+-        let existing_item = connection
+-            .prepare("SELECT * FROM object_data WHERE key = ? AND object_store_id = ?")
+-            .and_then(|mut stmt| {
+-                stmt.query_row(params![serialized_key, store.id], |row| {
+-                    object_data_model::Model::try_from(row)
+-                })
+-                .optional()
+-            })?;
+-        if existing_item.is_some() {
+-            if no_overwrite {
++        let exists: bool = transaction.query_row(
++            "SELECT EXISTS(SELECT 1 FROM object_data WHERE object_store_id = ? AND key = ?)",
++            params![store.id, serialized_key],
++            |row| row.get(0),
++        )?;
++        if exists {
++            // Step 2. If the no-overwrite flag was given to these steps and is true, and a record
++            // already exists in store with its key equal to key, then this operation failed with
++            // a "ConstraintError" DOMException.
++            if !should_overwrite {
+                 return Ok(PutItemResult::CannotOverwrite);
+             }
+-            // Preserve `put()` semantics by replacing the stored value when the primary
+-            // key already exists.
+-            connection.execute(
+-                "UPDATE object_data SET data = ? WHERE object_store_id = ? AND key = ?",
+-                params![value, store.id, serialized_key],
+-            )?;
+-        } else {
+-            connection.execute(
+-                "INSERT INTO object_data (object_store_id, key, data) VALUES (?, ?, ?)",
+-                params![store.id, serialized_key, value],
++            // Step 3. If a record already exists in store with its key equal to key, then remove
++            // the record from store using delete records from an object store.
++            transaction.execute(
++                "DELETE FROM index_data WHERE object_store_id = ? AND object_key = ?",
++                params![store.id, serialized_key],
+             )?;
+         }
++        // Step 4. Store a record in store containing key as its key and ! StructuredSerializeForStorage(value)
++        // as its value.
++        transaction.execute(
++            "INSERT OR REPLACE INTO object_data (object_store_id, key, data) VALUES (?, ?, ?)",
++            params![store.id, serialized_key, value],
++        )?;
++        // Step 5. For each index which references store:
++        for (index_name, index_key) in index_keys {
++            let index = Self::index_by_name(&transaction, store.id, &index_name)?;
++            Self::store_index_records(&transaction, &index, &index_key, &serialized_key)?;
++        }
+         if let Some(next_key_generator_current_number) = key_generator_current_number {
+-            connection.execute(
++            transaction.execute(
+                 "UPDATE object_store SET auto_increment = ? WHERE id = ?",
+                 params![next_key_generator_current_number, store.id],
+             )?;
+         }
++        transaction.commit()?;
+         Ok(PutItemResult::Key(key))
+     }
+ 
++    /// <https://w3c.github.io/IndexedDB/#store-a-record-into-an-object-store>
++    /// Steps 5.3 to 5.5: stores the records with key `index_key` referencing `object_key` in
++    /// `index`.
++    fn store_index_records(
++        connection: &Connection,
++        index: &object_store_index_model::Model,
++        index_key: &IndexedDBKeyType,
++        object_key: &[u8],
++    ) -> Result<(), StoreError> {
++        let keys = match index_key {
++            IndexedDBKeyType::Array(subkeys) if index.multi_entry_index => subkeys.as_slice(),
++            key => std::slice::from_ref(key),
++        };
++        for key in keys {
++            let key = encoding::serialize(key);
++            if index.unique_index {
++                let exists: bool = connection.query_row(
++                    "SELECT EXISTS(SELECT 1 FROM index_data WHERE index_id = ? AND key = ?)",
++                    params![index.id, key],
++                    |row| row.get(0),
++                )?;
++                if exists {
++                    return Err(StoreError::Constraint);
++                }
++            }
++            connection.execute(
++                "INSERT INTO index_data (index_id, key, object_store_id, object_key) \
++                VALUES (?, ?, ?, ?)",
++                params![index.id, key, index.object_store_id, object_key],
++            )?;
++        }
++        Ok(())
++    }
++
+     fn delete_item(
+         connection: &Connection,
+         store: object_store_model::Model,
+         key_range: IndexedDBKeyRange,
+     ) -> Result<(), Error> {
+-        let query = range_to_query(key_range);
++        let (sql, values) = sea_query::Query::delete()
++            .from_table(index_data_model::Column::Table)
++            .and_where(
++                range_to_query(index_data_model::Column::ObjectKey, key_range.clone())
++                    .and(Expr::col(index_data_model::Column::ObjectStoreId).is(store.id)),
++            )
++            .build_rusqlite(SqliteQueryBuilder);
++        connection.prepare(&sql)?.execute(&*values.as_params())?;
++
++        let query = range_to_query(object_data_model::Column::Key, key_range);
+         let (sql, values) = sea_query::Query::delete()
+             .from_table(object_data_model::Column::Table)
+             .and_where(query.and(Expr::col(object_data_model::Column::ObjectStoreId).is(store.id)))
+@@ -291,7 +371,12 @@ impl SqliteEngine {
+         Ok(())
+     }
+ 
++    /// <https://w3c.github.io/IndexedDB/#clear-an-object-store>
+     fn clear(connection: &Connection, store: object_store_model::Model) -> Result<(), Error> {
++        connection.execute(
++            "DELETE FROM index_data WHERE object_store_id = ?",
++            params![store.id],
++        )?;
+         connection.execute(
+             "DELETE FROM object_data WHERE object_store_id = ?",
+             params![store.id],
+@@ -299,12 +384,113 @@ impl SqliteEngine {
+         Ok(())
+     }
+ 
++    fn index_by_name(
++        connection: &Connection,
++        object_store_id: i32,
++        index_name: &str,
++    ) -> Result<object_store_index_model::Model, Error> {
++        connection.query_row(
++            "SELECT * FROM object_store_index WHERE object_store_id = ? AND name = ?",
++            params![object_store_id, index_name],
++            |row| object_store_index_model::Model::try_from(row),
++        )
++    }
++
++    /// Selects the records of `index` in `key_range`, ordered by key and then by the primary
++    /// key of the referenced record.
++    fn select_index_records(
++        index: &object_store_index_model::Model,
++        key_range: IndexedDBKeyRange,
++        count: Option<u32>,
++    ) -> SelectStatement {
++        use index_data_model::Column;
++        let mut query = sea_query::Query::select();
++        query
++            .from(Column::Table)
++            .and_where(
++                range_to_query((Column::Table, Column::Key), key_range)
++                    .and(Expr::col((Column::Table, Column::IndexId)).eq(index.id)),
++            )
++            .order_by((Column::Table, Column::Key), Order::Asc)
++            .order_by((Column::Table, Column::ObjectKey), Order::Asc);
++        if let Some(count) = count {
++            query.limit(count as u64);
++        }
++        query
++    }
++
++    /// <https://w3c.github.io/IndexedDB/#retrieve-multiple-values-from-an-index>
++    fn index_get_all_keys(
++        connection: &Connection,
++        index: &object_store_index_model::Model,
++        key_range: IndexedDBKeyRange,
++        count: Option<u32>,
++    ) -> Result<Vec<IndexedDBKeyType>, Error> {
++        use index_data_model::Column;
++        let (sql, values) = Self::select_index_records(index, key_range, count)
++            .column((Column::Table, Column::ObjectKey))
++            .build_rusqlite(SqliteQueryBuilder);
++        connection
++            .prepare(&sql)?
++            .query_map(&*values.as_params(), |row| {
++                Ok(encoding::deserialize(&row.get::<_, Vec<u8>>(0)?).unwrap())
++            })?
++            .collect()
++    }
++
++    /// <https://w3c.github.io/IndexedDB/#retrieve-multiple-referenced-values-from-an-index>
++    fn index_get_all_items(
++        connection: &Connection,
++        index: &object_store_index_model::Model,
++        key_range: IndexedDBKeyRange,
++        count: Option<u32>,
++    ) -> Result<Vec<Vec<u8>>, Error> {
++        use index_data_model::Column;
++        use object_data_model::Column as DataColumn;
++        let (sql, values) = Self::select_index_records(index, key_range, count)
++            .column((DataColumn::Table, DataColumn::Data))
++            .inner_join(
++                DataColumn::Table,
++                Expr::col((DataColumn::Table, DataColumn::ObjectStoreId))
++                    .equals((Column::Table, Column::ObjectStoreId))
++                    .and(
++                        Expr::col((DataColumn::Table, DataColumn::Key))
++                            .equals((Column::Table, Column::ObjectKey)),
++                    ),
++            )
++            .build_rusqlite(SqliteQueryBuilder);
++        connection
++            .prepare(&sql)?
++            .query_map(&*values.as_params(), |row| row.get(0))?
++            .collect()
++    }
++
++    /// <https://w3c.github.io/IndexedDB/#count-the-records-in-a-range>
++    fn index_count(
++        connection: &Connection,
++        index: &object_store_index_model::Model,
++        key_range: IndexedDBKeyRange,
++    ) -> Result<u64, Error> {
++        let (sql, values) = sea_query::Query::select()
++            .expr(Expr::col(index_data_model::Column::Key).count())
++            .from(index_data_model::Column::Table)
++            .and_where(
++                range_to_query(index_data_model::Column::Key, key_range)
++                    .and(Expr::col(index_data_model::Column::IndexId).eq(index.id)),
++            )
++            .build_rusqlite(SqliteQueryBuilder);
++        connection
++            .prepare(&sql)?
++            .query_row(&*values.as_params(), |row| row.get(0))
++            .map(|count: i64| count as u64)
++    }
++
+     fn count(
+         connection: &Connection,
+         store: object_store_model::Model,
+         key_range: IndexedDBKeyRange,
+     ) -> Result<usize, Error> {
+-        let query = range_to_query(key_range);
++        let query = range_to_query(object_data_model::Column::Key, key_range);
+         let (sql, values) = sea_query::Query::select()
+             .expr(Expr::col(object_data_model::Column::Key).count())
+             .from(object_data_model::Column::Table)
+@@ -347,10 +533,6 @@ impl SqliteEngine {
+             "DELETE FROM index_data WHERE object_store_id = ?",
+             params![object_store.id],
+         )?;
+-        connection.execute(
+-            "DELETE FROM unique_index_data WHERE object_store_id = ?",
+-            params![object_store.id],
+-        )?;
+         connection.execute(
+             "DELETE FROM object_store_index WHERE object_store_id = ?",
+             params![object_store.id],
+@@ -409,6 +591,54 @@ impl SqliteEngine {
+         Ok(CreateObjectResult::Created)
+     }
+ 
++    /// <https://w3c.github.io/IndexedDB/#dom-idbobjectstore-createindex>
++    /// Step 11: creates the index and populates it with the records already in the object
++    /// store. Fails with a constraint error if a unique index would contain duplicate keys.
++    fn create_and_populate_index(
++        connection: &Connection,
++        store: object_store_model::Model,
++        index_name: String,
++        key_path: KeyPath,
++        unique: bool,
++        multi_entry: bool,
++        populate_callback: &GenericCallback<IndexPopulationRequest>,
++    ) -> Result<(), StoreError> {
++        let transaction = connection.unchecked_transaction()?;
++        Self::create_index(
++            &transaction,
++            &store.name,
++            index_name.clone(),
++            key_path,
++            unique,
++            multi_entry,
++        )?;
++        let records = Self::get_all(
++            &transaction,
++            store.clone(),
++            IndexedDBKeyRange::default(),
++            None,
++        )?;
++        if !records.is_empty() {
++            let (sender, receiver) = generic_channel::channel()
++                .ok_or_else(|| StoreError::Other("Failed to create channel".to_owned()))?;
++            let values = records.iter().map(|record| record.data.clone()).collect();
++            populate_callback
++                .send(IndexPopulationRequest { values, sender })
++                .map_err(|error| StoreError::Other(format!("{error:?}")))?;
++            let index_keys = receiver
++                .recv()
++                .map_err(|error| StoreError::Other(format!("{error:?}")))?;
++            let index = Self::index_by_name(&transaction, store.id, &index_name)?;
++            for (record, index_key) in records.iter().zip(index_keys) {
++                if let Some(index_key) = index_key {
++                    Self::store_index_records(&transaction, &index, &index_key, &record.key)?;
++                }
++            }
++        }
++        transaction.commit()?;
++        Ok(())
++    }
++
+     fn rename_index(
+         connection: &Connection,
+         store_name: &str,
+@@ -441,9 +671,18 @@ impl SqliteEngine {
+         )?;
+ 
+         // Delete the index if it exists
+-        let _ = connection.execute(
+-            "DELETE FROM object_store_index WHERE name = ? AND object_store_id = ?",
+-            params![index_name, object_store.id],
++        let Some(index) =
++            Self::index_by_name(connection, object_store.id, &index_name).optional()?
++        else {
++            return Ok(());
++        };
++        connection.execute(
++            "DELETE FROM index_data WHERE index_id = ?",
++            params![index.id],
++        )?;
++        connection.execute(
++            "DELETE FROM object_store_index WHERE id = ?",
++            params![index.id],
+         )?;
+         Ok(())
+     }
+@@ -554,6 +793,7 @@ impl KvsEngine for SqliteEngine {
+                         value,
+                         should_overwrite,
+                         key_generator_current_number,
++                        index_keys,
+                     }) => {
+                         let (key, key_generator_current_number) = match key {
+                             Some(key) => (key, key_generator_current_number),
+@@ -592,8 +832,9 @@ impl KvsEngine for SqliteEngine {
+                                 value,
+                                 should_overwrite,
+                                 key_generator_current_number,
++                                index_keys,
+                             )
+-                            .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
++                            .map_err(BackendError::from),
+                         );
+                     },
+                     AsyncOperation::ReadOnly(AsyncReadOnlyOperation::GetItem {
+@@ -684,22 +925,91 @@ impl KvsEngine for SqliteEngine {
+                                 .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+                         );
+                     },
++                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::IndexGetKey {
++                        callback,
++                        index_name,
++                        key_range,
++                    }) => {
++                        let _ = callback.send(
++                            Self::index_by_name(&connection, object_store.id, &index_name)
++                                .and_then(|index| {
++                                    Self::index_get_all_keys(&connection, &index, key_range, Some(1))
++                                })
++                                .map(|keys| keys.into_iter().next())
++                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
++                        );
++                    },
++                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::IndexGetItem {
++                        callback,
++                        index_name,
++                        key_range,
++                    }) => {
++                        let _ = callback.send(
++                            Self::index_by_name(&connection, object_store.id, &index_name)
++                                .and_then(|index| {
++                                    Self::index_get_all_items(&connection, &index, key_range, Some(1))
++                                })
++                                .map(|items| items.into_iter().next())
++                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
++                        );
++                    },
++                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::IndexGetAllKeys {
++                        callback,
++                        index_name,
++                        key_range,
++                        count,
++                    }) => {
++                        let _ = callback.send(
++                            Self::index_by_name(&connection, object_store.id, &index_name)
++                                .and_then(|index| {
++                                    Self::index_get_all_keys(&connection, &index, key_range, count)
++                                })
++                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
++                        );
++                    },
++                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::IndexGetAllItems {
++                        callback,
++                        index_name,
++                        key_range,
++                        count,
++                    }) => {
++                        let _ = callback.send(
++                            Self::index_by_name(&connection, object_store.id, &index_name)
++                                .and_then(|index| {
++                                    Self::index_get_all_items(&connection, &index, key_range, count)
++                                })
++                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
++                        );
++                    },
++                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::IndexCount {
++                        callback,
++                        index_name,
++                        key_range,
++                    }) => {
++                        let _ = callback.send(
++                            Self::index_by_name(&connection, object_store.id, &index_name)
++                                .and_then(|index| Self::index_count(&connection, &index, key_range))
++                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
++                        );
++                    },
+                     AsyncOperation::Schema(AsyncSchemaOperation::CreateIndex {
+                         callback,
++                        populate_callback,
+                         index_name,
+                         key_path,
+                         unique,
+                         multi_entry
+                     }) => {
+-                        if let Err(error) = Self::create_index(
++                        if let Err(error) = Self::create_and_populate_index(
+                             &connection,
+-                            &request.store_name,
++                            object_store,
+                             index_name,
+                             key_path,
+                             unique,
+-                            multi_entry
++                            multi_entry,
++                            &populate_callback,
+                         ) {
+-                            let _ = callback.send(BackendError::DbErr(format!("{error:?}")));
++                            let _ = callback.send(error.into());
+                         }
+                     },
+                     AsyncOperation::Schema(AsyncSchemaOperation::CreateObjectStore { .. }) => {
+@@ -891,7 +1201,7 @@ mod tests {
+ 
+     use crate::ClientStorageThreadFactory;
+     use crate::indexeddb::IndexedDBDescription;
+-    use crate::indexeddb::engines::sqlite::encoding;
++    use crate::indexeddb::engines::sqlite::{StoreError, encoding};
+     use crate::indexeddb::engines::{KvsEngine, KvsOperation, KvsTransaction, SqliteEngine};
+ 
+     fn install_test_namespace() {
+@@ -1139,6 +1449,7 @@ mod tests {
+             vec![1, 2, 3],
+             true,
+             None,
++            vec![],
+         )
+         .expect("Failed to insert item");
+ 
+@@ -1224,6 +1535,7 @@ mod tests {
+                             value: vec![1, 2, 3],
+                             should_overwrite: false,
+                             key_generator_current_number: None,
++                            index_keys: vec![],
+                         }),
+                     },
+                     KvsOperation {
+@@ -1234,6 +1546,7 @@ mod tests {
+                             value: vec![4, 5, 6],
+                             should_overwrite: false,
+                             key_generator_current_number: None,
++                            index_keys: vec![],
+                         }),
+                     },
+                     KvsOperation {
+@@ -1247,6 +1560,7 @@ mod tests {
+                             value: vec![7, 8, 9],
+                             should_overwrite: false,
+                             key_generator_current_number: None,
++                            index_keys: vec![],
+                         }),
+                     },
+                     // Try to put a duplicate key without overwrite
+@@ -1258,6 +1572,7 @@ mod tests {
+                             value: vec![10, 11, 12],
+                             should_overwrite: false,
+                             key_generator_current_number: None,
++                            index_keys: vec![],
+                         }),
+                     },
+                     KvsOperation {
+@@ -1268,6 +1583,7 @@ mod tests {
+                             value: vec![13, 14, 15],
+                             should_overwrite: true,
+                             key_generator_current_number: None,
++                            index_keys: vec![],
+                         }),
+                     },
+                     KvsOperation {
+@@ -1350,6 +1666,120 @@ mod tests {
+         clear.1.recv().unwrap().unwrap();
+     }
+ 
++    #[test]
++    fn test_index_records() {
++        let (_temp_dir, path, created, _proxy_map, _handle) = create_db("test_db".to_string());
++        let db = SqliteEngine::new(
++            path,
++            created,
++            &IndexedDBDescription {
++                name: "test_db".to_string(),
++                origin: test_origin(),
++            },
++            get_pool(),
++        )
++        .unwrap();
++        db.create_store("store", None, false).unwrap();
++        db.create_index(
++            "store",
++            "unique".into(),
++            KeyPath::String("u".into()),
++            true,
++            false,
++        )
++        .unwrap();
++        db.create_index(
++            "store",
++            "tags".into(),
++            KeyPath::String("t".into()),
++            false,
++            true,
++        )
++        .unwrap();
++        let store = SqliteEngine::object_store_by_name(&db.connection, "store").unwrap();
++        let unique = SqliteEngine::index_by_name(&db.connection, store.id, "unique").unwrap();
++        let tags = SqliteEngine::index_by_name(&db.connection, store.id, "tags").unwrap();
++        let string = |s: &str| IndexedDBKeyType::String(s.to_owned());
++        let put = |key: f64, unique: &str, tags: &[&str]| {
++            SqliteEngine::put_item(
++                &db.connection,
++                store.clone(),
++                IndexedDBKeyType::Number(key),
++                vec![key as u8],
++                true,
++                None,
++                vec![
++                    ("unique".to_owned(), string(unique)),
++                    (
++                        "tags".to_owned(),
++                        IndexedDBKeyType::Array(tags.iter().map(|tag| string(tag)).collect()),
++                    ),
++                ],
++            )
++        };
++
++        put(2.0, "a", &["x", "y"]).unwrap();
++        put(1.0, "b", &["y"]).unwrap();
++        // Overwriting a record replaces its index records.
++        put(1.0, "b", &["x", "y"]).unwrap();
++        // A uniqueness violation leaves the existing record and its index records untouched.
++        assert!(matches!(put(1.0, "a", &["z"]), Err(StoreError::Constraint)));
++        assert_eq!(
++            SqliteEngine::get_item(
++                &db.connection,
++                store.clone(),
++                IndexedDBKeyRange::only(IndexedDBKeyType::Number(1.0))
++            )
++            .unwrap(),
++            Some(vec![1])
++        );
++
++        // Records are ordered by index key, then by primary key.
++        let keys = SqliteEngine::index_get_all_keys(
++            &db.connection,
++            &tags,
++            IndexedDBKeyRange::default(),
++            None,
++        )
++        .unwrap();
++        let numbers = |keys: &[f64]| {
++            keys.iter()
++                .map(|key| IndexedDBKeyType::Number(*key))
++                .collect::<Vec<_>>()
++        };
++        assert_eq!(keys, numbers(&[1.0, 2.0, 1.0, 2.0]));
++        assert_eq!(
++            SqliteEngine::index_get_all_items(
++                &db.connection,
++                &unique,
++                IndexedDBKeyRange::only(string("b")),
++                None
++            )
++            .unwrap(),
++            vec![vec![1]]
++        );
++
++        SqliteEngine::delete_item(
++            &db.connection,
++            store.clone(),
++            IndexedDBKeyRange::only(IndexedDBKeyType::Number(2.0)),
++        )
++        .unwrap();
++        assert_eq!(
++            SqliteEngine::index_count(&db.connection, &tags, IndexedDBKeyRange::default()).unwrap(),
++            2
++        );
++        assert_eq!(
++            SqliteEngine::index_count(
++                &db.connection,
++                &unique,
++                IndexedDBKeyRange::only(string("a"))
++            )
++            .unwrap(),
++            0
++        );
++    }
++
+     #[test]
+     fn test_delete_item_range_respects_open_bounds() {
+         fn remaining_keys_after_delete(
+@@ -1384,6 +1814,7 @@ mod tests {
+                     vec![key as u8],
+                     false,
+                     None,
++                    vec![],
+                 )
+                 .expect("Failed to seed object store");
+             }
+diff --git a/components/storage/indexeddb/engines/sqlite/create.rs b/components/storage/indexeddb/engines/sqlite/create.rs
+index 6fc997698c3eed939814f6f4fd36c685379abe1f..09949926882856680e1caaf4ca3b50c0bac25bff 100644
+--- a/components/storage/indexeddb/engines/sqlite/create.rs
++++ b/components/storage/indexeddb/engines/sqlite/create.rs
+@@ -52,31 +52,22 @@ create table object_store_index (
+     conn.execute(OBJECT_STORE_INDEX, [])?;
+ 
+     const INDEX_DATA: &str = r#"
+-CREATE TABLE index_data (
+-    index_id INTEGER NOT NULL,
+-    value BLOB NOT NULL,
+-    object_data_key BLOB NOT NULL,
+-    object_store_id INTEGER NOT NULL,
+-    value_locale BLOB,
+-    PRIMARY KEY (index_id, value, object_data_key)
+-    FOREIGN KEY (index_id) REFERENCES object_store_index(id),
+-    FOREIGN KEY (object_store_id, object_data_key)
+-    REFERENCES object_data(object_store_id, key)
++create table index_data (
++    index_id        integer not null
++        references object_store_index,
++    key             blob    not null,
++    object_store_id integer not null,
++    object_key      blob    not null,
++    constraint "pk-index_data"
++        primary key (index_id, key, object_key),
++    foreign key (object_store_id, object_key)
++        references object_data (object_store_id, key)
+ ) WITHOUT ROWID;"#;
+     conn.execute(INDEX_DATA, [])?;
+ 
+-    const UNIQUE_INDEX_DATA: &str = r#"
+-CREATE TABLE unique_index_data (
+-    index_id INTEGER NOT NULL,
+-    value BLOB NOT NULL,
+-    object_store_id INTEGER NOT NULL,
+-    object_data_key BLOB NOT NULL,
+-    value_locale BLOB,
+-    PRIMARY KEY (index_id, value),
+-    FOREIGN KEY (index_id) REFERENCES object_store_index(id),
+-    FOREIGN KEY (object_store_id, object_data_key)
+-    REFERENCES object_data(object_store_id, key)
+-) WITHOUT ROWID;"#;
+-    conn.execute(UNIQUE_INDEX_DATA, [])?;
++    const INDEX_DATA_OBJECT_KEY_INDEX: &str = r#"
++create index index_data_object_key_index
++    on index_data (object_store_id, object_key);"#;
++    conn.execute(INDEX_DATA_OBJECT_KEY_INDEX, [])?;
+     Ok(())
+ }
+diff --git a/components/storage/indexeddb/engines/sqlite/index_data_model.rs b/components/storage/indexeddb/engines/sqlite/index_data_model.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e849022fdcd7dea954f397bfb57e0ace1425ce3f
+--- /dev/null
++++ b/components/storage/indexeddb/engines/sqlite/index_data_model.rs
+@@ -0,0 +1,14 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++use sea_query::Iden;
++
++#[derive(Clone, Copy, Iden)]
++pub enum Column {
++    #[iden = "index_data"]
++    Table,
++    IndexId,
++    Key,
++    ObjectStoreId,
++    ObjectKey,
++}
+diff --git a/components/storage/indexeddb/engines/sqlite/object_data_model.rs b/components/storage/indexeddb/engines/sqlite/object_data_model.rs
+index 1591663043f0f708fd7700b314d5747ded3a3b1f..2a45c38f10b870ac396cb93ad45013670124ec37 100644
+--- a/components/storage/indexeddb/engines/sqlite/object_data_model.rs
++++ b/components/storage/indexeddb/engines/sqlite/object_data_model.rs
+@@ -4,7 +4,7 @@
+ use rusqlite::Row;
+ use sea_query::Iden;
+ 
+-#[derive(Iden)]
++#[derive(Clone, Copy, Iden)]
+ pub enum Column {
+     #[iden = "object_data"]
+     Table,

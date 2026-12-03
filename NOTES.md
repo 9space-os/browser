@@ -870,3 +870,8 @@ an opaque origin, IndexedDB refuses it): the compound add and get, a simple get,
 Upstream's IDBIndex has only openCursor/openKeyCursor: get, getKey, getAll, getAllKeys and
 count are commented out of its IDL (the test's index get is a TypeError); Element's stores and
 the Matrix SDK's crypto store use them.
+IndexedDB indexes: patch 0029 (servo commit below) is upstream PR #50391 (not merged on
+2026-12-03): index data in the sqlite backend and IDBIndex get/getKey/getAll/getAllKeys/count;
+it applied to the 2026-11-29 nightly with three use lists merged by hand. tests/idb.rc 10/10.
+Drop the patch when a nightly brings the PR (moving to a newer nightly alone would not: the PR
+is open).

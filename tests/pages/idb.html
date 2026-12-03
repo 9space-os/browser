@@ -24,8 +24,15 @@ req.onsuccess = () => {
   var t = db.transaction(['plain', 'compound']);
   t.objectStore('plain').get(1).onsuccess = (e) => check('get by a simple key', e.target.result && e.target.result.v, 'one');
   t.objectStore('compound').get(['a', 1]).onsuccess = (e) => check('get by a compound key', e.target.result && e.target.result.v, 'a1');
-  try { t.objectStore('compound').index('id').get('a').onsuccess = (e) => check('get by an index', e.target.result && e.target.result.id, 'a'); }
-  catch(e) { check('get by an index', 'throws ' + e.name, 'a'); }
+  try {
+    var ix = t.objectStore('compound').index('id');
+    ix.get('a').onsuccess = (e) => check('index get', e.target.result && e.target.result.v, 'a0');
+    ix.getKey('a').onsuccess = (e) => check('index getKey', e.target.result, 'a,0');
+    ix.count('a').onsuccess = (e) => check('index count', e.target.result, 2);
+    ix.getAll('a').onsuccess = (e) => check('index getAll', e.target.result.map(r => r.v).join(' '), 'a0 a1');
+    ix.getAllKeys().onsuccess = (e) => check('index getAllKeys', e.target.result.map(k => k.join('/')).join(' '), 'a/0 a/1');
+    ix.openCursor(null, 'prev').onsuccess = (e) => { var c = e.target.result; if(c && !this.seen){ this.seen = 1; check('index cursor prev', c.value.v, 'a1'); } };
+  } catch(e) { check('index methods', 'throws ' + e.name, 'ok'); }
   t.oncomplete = done;
   t.onerror = () => { check('transaction', 'error', 'complete'); done(); };
 };

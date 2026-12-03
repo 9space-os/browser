@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 3 Dec 2026 13:05:45 +0100
+Subject: [PATCH] config: session history keeps 3 pages alive, not 20 (9space)
+
+Each entry within session_history_max_length keeps its whole page alive.
+Visiting the realweb sites in turn for 20 minutes, servoshell's malloc pool
+held 1633 MB in use with 20 and still rising by every visit; with 3 it went
+between 320 and 720 MB (the script collector freeing what the history no
+longer holds). Older entries stay in the history and load again when
+reached; Firefox keeps at most 8 pages, Chromium 6.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/config/prefs.rs | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/components/config/prefs.rs b/components/config/prefs.rs
+index 6e2bbb9da8620d4ccbda49190dcb61fa4b37ebad..e11763cedb5829ee3c22d7bc276fc66bd6450640 100644
+--- a/components/config/prefs.rs
++++ b/components/config/prefs.rs
+@@ -620,7 +620,12 @@ impl Preferences {
+             network_use_webpki_roots: false,
+             network_max_content_length: 5 * 1024 * 1024,
+             perf_thread_boost_enabled: true,
+-            session_history_max_length: 20,
++            // 9space: 3 (upstream: 20). Each of these entries keeps its whole page alive
++            // (document, script heap, layout): about 19 MB for a Wikipedia page, 57 MB for
++            // heavier ones, so with 20 a tab grew by that per visit up to 0.4-1.1 GB and the
++            // script's collector could not free any of it. Older entries stay in the history
++            // and are loaded again when reached (Firefox keeps at most 8 pages, Chromium 6).
++            session_history_max_length: 3,
+             shell_background_color_rgba: [1.0, 1.0, 1.0, 1.0],
+             log_filter: String::new(),
+             thread_pool_workers_max: 4,

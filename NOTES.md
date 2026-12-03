@@ -816,3 +816,19 @@ turns on WebGPU, IndexedDB and others; patch 0025 (servo 4a8c7f305) turns on thi
 servoshell and servoshot both have it. realweb rep5 plus github keen-code: 31/31 complete, no
 watchdog, and none of those errors left. Left in the console: `:has()` selectors refused as
 invalid (tagesschau.de, heise.de) and one "ls is null" (a site's localStorage wrapper).
+
+### Memory per page: the session history kept 20 whole pages (2026-12-03)
+browser(1)'s "about 57 MB a page" (memsoak, 2026-11-21) measured again with the current
+build (CACHE/browser/runs/memsoak-20261203, guest with 8 GB). The brk heap only grows
+(Plan 9's pool does not give memory back), so the live bytes come from the pool itself:
+libp9's sbrkmem (cursize, curfree) read from /proc/N/mem each minute.
+- The same page every minute (Wikipedia's main page): live 90 → 457 MB in 19 visits, the
+  pool nearly without free space: not fragmentation, the pages stay alive.
+- Servo's session_history_max_length (20) keeps that many past pages alive per tab
+  (document, script heap, layout), for back and forward without a reload. With 2 the live
+  bytes went up and fell back with the script collector (245 → 171, 322 → 169 MB).
+- The realweb sites in turn, 20 minutes: with 20, 1633 MB live and rising by every visit;
+  with 3, between 320 and 720 MB.
+Patch 0026 (servo f36f17969): 3. Older entries stay in the history and are loaded again
+when reached. The pool's size still creeps (930 MB → 1 GB, its arenas fragmented); the
+peaks come from single heavy pages (+255 MB at the first github visit).

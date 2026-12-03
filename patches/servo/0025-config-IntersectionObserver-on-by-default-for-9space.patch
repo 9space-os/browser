@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 3 Dec 2026 10:11:39 +0100
+Subject: [PATCH] config: IntersectionObserver on by default for 9space
+
+Scripts that use it (github.com, tagesschau.de) stopped at a ReferenceError,
+"IntersectionObserver is not defined": 45 of the realweb runs' console
+errors. With it on, none of them; realweb rep5 and github keen-code 31/31.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/config/prefs.rs | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/components/config/prefs.rs b/components/config/prefs.rs
+index a2fe9b3067885aca30c94e7e3ac3c27cbcd29e41..6e2bbb9da8620d4ccbda49190dcb61fa4b37ebad 100644
+--- a/components/config/prefs.rs
++++ b/components/config/prefs.rs
+@@ -478,7 +478,10 @@ impl Preferences {
+             dom_geolocation_test_speed: 0.0,
+             dom_wakelock_enabled: false,
+             dom_indexeddb_enabled: false,
+-            dom_intersection_observer_enabled: false,
++            // 9space: on by default (upstream: experimental). Without it scripts that
++            // use it (github.com, tagesschau.de, ...) stop at a ReferenceError
++            // ("IntersectionObserver is not defined") and the page stays half built.
++            dom_intersection_observer_enabled: true,
+             dom_microdata_testing_enabled: false,
+             dom_navigator_protocol_handlers_enabled: false,
+             dom_notification_enabled: false,

@@ -807,3 +807,12 @@ not decoded, so the animation runs over the first ones (32 here), and each frame
 straight into the shared region. The page now completes at 7.4 s with servoshot at 484 MB.
 A decoder that decodes frames on demand, as Firefox and Chromium do, would show the whole
 animation; that is a larger change to the image cache.
+
+### IntersectionObserver on by default (2026-12-03)
+The realweb console errors (CACHE/browser/runs/keen-20261203): 45 of 70 were "IntersectionObserver
+is not defined" (github.com, tagesschau.de), a script stopping half way. Upstream has it behind
+its experimental switch (servoshell --enable-experimental-web-platform-features), which also
+turns on WebGPU, IndexedDB and others; patch 0025 (servo 4a8c7f305) turns on this one alone, so
+servoshell and servoshot both have it. realweb rep5 plus github keen-code: 31/31 complete, no
+watchdog, and none of those errors left. Left in the console: `:has()` selectors refused as
+invalid (tagesschau.de, heise.de) and one "ls is null" (a site's localStorage wrapper).

@@ -792,3 +792,18 @@ process is found by the next; create and destroy take about 3 ms, the first per 
 venus do not use the cache in the guest (hits = 0, misses = 0: venus compiles on the host);
 its benefit is to be measured on real hardware (the X1). The "rendering context" step's
 0.34 s stays open.
+
+### Animated images decoded within a budget (2026-12-03)
+github.com/mochow13/keen-code froze the browser on the X1: the kernel killed servoshell's
+procs, "Insufficient physical memory". In the guest with the X1's 8 GB
+(CACHE/browser/runs/keen-20261203) servoshot's heap grew by about 420 MB/s from 10 s on
+until the same kill; the growing proc was in the image cache's GIF decoding. The README's
+assets/demo.gif is 4.7 MB with 728 frames of 1856x1058: Servo's pixels crate decodes all
+frames of an animated image at once (5.7 GB RGBA) and then copies them into one shared
+region. Upstream Servo does the same; it only takes a machine with more memory.
+
+Fixed in patch 0024 (servo aab8b43a4): frames past 256 MB (MAX_ANIMATED_IMAGE_BYTES) are
+not decoded, so the animation runs over the first ones (32 here), and each frame goes
+straight into the shared region. The page now completes at 7.4 s with servoshot at 484 MB.
+A decoder that decodes frames on demand, as Firefox and Chromium do, would show the whole
+animation; that is a larger change to the image cache.

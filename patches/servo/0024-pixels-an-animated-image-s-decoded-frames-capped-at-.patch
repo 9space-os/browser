@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 3 Dec 2026 08:16:17 +0100
+Subject: [PATCH] pixels: an animated image's decoded frames capped at 256 MB,
+ without a second copy
+
+All frames of an animated image are decoded at once and kept. A 4.7 MB GIF
+of 728 frames of 1856x1058 (github.com/mochow13/keen-code's README) decoded
+to 5.7 GB, then was copied once more into the shared region: the browser
+took the whole of an 8 GB machine and the kernel killed its procs.
+
+Frames past MAX_ANIMATED_IMAGE_BYTES are no longer decoded (the animation
+runs over those before), and each frame goes straight into the shared
+region. The page now loads at 480 MB.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/pixels/decoding.rs | 29 ++++++++++++++++++++++-------
+ 1 file changed, 22 insertions(+), 7 deletions(-)
+
+diff --git a/components/pixels/decoding.rs b/components/pixels/decoding.rs
+index 70097839ce687176cf465dfc6fea6b1316ccaa2a..2ab0791b8175c1857933b9173aa9daf06406ae4b 100644
+--- a/components/pixels/decoding.rs
++++ b/components/pixels/decoding.rs
+@@ -299,6 +299,13 @@ pub(crate) fn decode_static_image(
+     })
+ }
+ 
++/// The most bytes the decoded frames of one animated image may take (RGBA8).  All frames
++/// are decoded at once and kept for the image's life, so a long animation of a large
++/// size needs gigabytes: a 4.7 MB GIF of 728 frames of 1856x1058 decodes to 5.7 GB and
++/// took a whole 8 GB machine.  Frames past this budget are not decoded: the animation
++/// runs over the frames before it.  The first frame is always kept.
++const MAX_ANIMATED_IMAGE_BYTES: usize = 256 << 20;
++
+ pub(crate) fn decode_animated_image<'a, T>(
+     cors_status: CorsStatus,
+     animated_image_decoder: T,
+@@ -312,7 +319,9 @@ where
+     // This uses `map_while`, because the first non-decodable frame seems to
+     // send the frame iterator into an infinite loop. See
+     // <https://github.com/image-rs/image/issues/2442>.
+-    let mut frame_data = vec![];
++    // The frames' bytes go straight into the one shared region as each is decoded: no
++    // second copy of all frames at the end.
++    let mut bytes: Vec<u8> = vec![];
+     let mut total_number_of_bytes = 0;
+     let mut is_opaque = true;
+     let loop_count = match animated_image_decoder.loop_count() {
+@@ -330,6 +339,16 @@ where
+                 },
+             };
+ 
++            let frame_bytes = animated_frame.buffer().len();
++            if total_number_of_bytes > 0 &&
++                total_number_of_bytes + frame_bytes > MAX_ANIMATED_IMAGE_BYTES
++            {
++                debug!(
++                    "animated image: frames past {MAX_ANIMATED_IMAGE_BYTES} bytes not decoded"
++                );
++                return None;
++            }
++
+             // Store pre-multiplied data as that prevents having to do conversions of the data at later
+             // times. This does cause an issue with some canvas APIs. See:
+             // https://github.com/servo/servo/issues/40257
+@@ -351,7 +370,7 @@ where
+                 height: frame_height,
+             };
+ 
+-            frame_data.push(animated_frame);
++            bytes.extend_from_slice(animated_frame.buffer());
+ 
+             Some(frame)
+         })
+@@ -362,11 +381,7 @@ where
+         return None;
+     }
+ 
+-    // Coalesce the frame data into one single shared memory region.
+-    let mut bytes = Vec::with_capacity(total_number_of_bytes);
+-    for frame in frame_data {
+-        bytes.extend_from_slice(frame.buffer());
+-    }
++    bytes.shrink_to_fit();
+ 
+     Some(RasterImage {
+         metadata: ImageMetadata { width, height },

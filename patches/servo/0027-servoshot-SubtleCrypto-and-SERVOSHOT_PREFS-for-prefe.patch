@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 3 Dec 2026 16:01:10 +0100
+Subject: [PATCH] servoshot: SubtleCrypto, and SERVOSHOT_PREFS for preferences
+ (as servoshell's --pref)
+
+crypto.subtle was missing (the subtlecrypto feature off): app.element.io
+refuses to start without it. Built from RustCrypto's crates, it compiles
+for plan9 as is.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ports/servoshot/Cargo.toml  | 2 +-
+ ports/servoshot/src/main.rs | 9 +++++++++
+ 2 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/ports/servoshot/Cargo.toml b/ports/servoshot/Cargo.toml
+index 94f49505601febfac31a77b2053bb062fc44f1f7..9c6cf74476ba05938f982b3cc384b67431b808f5 100644
+--- a/ports/servoshot/Cargo.toml
++++ b/ports/servoshot/Cargo.toml
+@@ -15,7 +15,7 @@ dpi = { workspace = true }
+ euclid = { workspace = true }
+ image = { workspace = true }
+ rustls = { workspace = true }
+-servo = { workspace = true, default-features = false, features = ["baked-in-resources", "webgl", "harfrust"] }
++servo = { workspace = true, default-features = false, features = ["baked-in-resources", "webgl", "harfrust", "subtlecrypto"] }
+ url = { workspace = true }
+ 
+ [target.'cfg(not(target_os = "plan9"))'.dependencies]
+diff --git a/ports/servoshot/src/main.rs b/ports/servoshot/src/main.rs
+index 452c9b88dc75b76a1c597a3e0629e76a2830c88a..dfd4c28addcba13506e4b3e2479f97ccad964aca 100644
+--- a/ports/servoshot/src/main.rs
++++ b/ports/servoshot/src/main.rs
+@@ -14,6 +14,7 @@
+ //! requestAnimationFrame pages cost what they cost on screen. env SERVOSHOT_DONE=text: done
+ //! as soon as a console message starts with text (a benchmark's result line), not at load
+ //! complete plus SETTLE_MS. env SERVOSHOT_GPU=1: the hardware adapter (see main).
++//! env SERVOSHOT_PREFS=name=value,...: preferences, as servoshell's --pref.
+ 
+ use std::cell::Cell;
+ use std::rc::Rc;
+@@ -121,6 +122,14 @@ fn main() {
+     prefs.dom_webgl2_enabled = true;
+     // navigator.clipboard for the tests (browser tests/clipfallback.rc)
+     prefs.dom_async_clipboard_enabled = true;
++    // env SERVOSHOT_PREFS=name=value,...: more preferences, as servoshell's --pref
++    // (a feature behind one tried without a rebuild)
++    if let Ok(list) = std::env::var("SERVOSHOT_PREFS") {
++        for p in list.split(',').filter(|p| !p.is_empty()) {
++            let (name, value) = p.split_once('=').unwrap_or((p, "true"));
++            prefs.set_value(name, servo::PrefValue::from_booleanish_str(value));
++        }
++    }
+     let servo = ServoBuilder::default()
+         .preferences(prefs)
+         .event_loop_waker(Box::new(waker.clone()))

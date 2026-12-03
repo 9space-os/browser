@@ -77,8 +77,9 @@ for p in $pkgs; do
 	servoshot)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path servo/Cargo.toml -p servoshot) ;;
 	# the study's servoshell features, the JIT (without it JS is ~20x slower) and a
 	# shaper (upstream's default harfrust: Rust, no HarfBuzz to build)
+	# and SubtleCrypto (crypto.subtle: RustCrypto, pure Rust; app.element.io needs it)
 	servoshell)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path servo/Cargo.toml -p servoshell --no-default-features
-			--features baked-in-resources,webgl,max_log_level,js_jit,harfrust) ;;
+			--features baked-in-resources,webgl,max_log_level,js_jit,harfrust,subtlecrypto) ;;
 	webfs-rs)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path webfs-rs/Cargo.toml) ;;
 	ipcbench)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/ipcbench/Cargo.toml) ;;
 	procdump)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/procdump/Cargo.toml) ;;

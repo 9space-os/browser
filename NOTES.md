@@ -832,3 +832,15 @@ libp9's sbrkmem (cursize, curfree) read from /proc/N/mem each minute.
 Patch 0026 (servo f36f17969): 3. Older entries stay in the history and are loaded again
 when reached. The pool's size still creeps (930 MB → 1 GB, its arenas fragmented); the
 peaks come from single heavy pages (+255 MB at the first github visit).
+
+### SubtleCrypto on; what app.element.io lacks (2026-12-03)
+app.element.io's Modernizr check (CACHE/browser/runs/keen-20261203/element.log) names svg
+(SVGSVGElement.createSVGRect), svgfilters (SVGFEColorMatrixElement), crypto (crypto.subtle) and
+wasm (WebAssembly), and logs that navigator.serviceWorker is missing; then "Browser is missing
+required features". A probe page (features.html in the guest): crypto.subtle was undefined
+although dom_crypto_subtle_enabled is on: the cargo feature subtlecrypto was not built. It is
+now (build.sh for servoshell, servoshot's Cargo.toml; RustCrypto, pure Rust); crypto.subtle is
+an object. IndexedDB works with dom_indexeddb_enabled (upstream experimental; servoshot's new
+SERVOSHOT_PREFS sets it). Missing still: WebAssembly (patch 0004 of mozjs turned it off: no
+signal handlers on plan9, and APE's mmap has no protection for wasm's guard pages), the SVG DOM
+(upstream has none), service workers (off upstream; Element runs without).

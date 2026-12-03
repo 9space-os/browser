@@ -844,3 +844,18 @@ an object. IndexedDB works with dom_indexeddb_enabled (upstream experimental; se
 SERVOSHOT_PREFS sets it). Missing still: WebAssembly (patch 0004 of mozjs turned it off: no
 signal handlers on plan9, and APE's mmap has no protection for wasm's guard pages), the SVG DOM
 (upstream has none), service workers (off upstream; Element runs without).
+
+### WebAssembly (2026-12-03)
+mozjs 6d7c671 (patch 0006): wasm on for plan9/amd64 (patch 0004 had turned it off). The trap
+handler goes through APE's sigaction (SA_SIGINFO: the note's Ureg as the context); in
+servoshot/servoshell, where Rust's std holds the notes, APE gets the trap notes through the
+native atnotify (tree e0e618de9, _apetrapnote), and its trap note names for amd64 (tree
+a7dcc79bb). No huge memory and no guard region (Plan 9 has no PROT_NONE): offsets are added and
+checked in code; a memory is a segment (segattach "memory"); bounds checks against the length,
+and every unshared memory moves when it grows. tests/wasm.rc (pages/wasm.html): 17 checks, all
+ok in the guest (arithmetic, unreachable, out of bounds before and after a grow, a division by
+zero, grow past the maximum, deep recursion, the module after the traps). Known deviation: an
+access whose start is in bounds but whose end is past the length reads zeros instead of
+trapping (the index alone is checked without custom page sizes; the bytes are the memory's own).
+tests/features.rc (pages/features.html) lists what the web platform has (crypto, WebAssembly,
+SVG DOM, service workers, IndexedDB, ...); SERVOSHOT_PREFS tries preferences.

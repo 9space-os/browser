@@ -1,0 +1,242 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 3 Dec 2026 19:07:17 +0100
+Subject: [PATCH] plan9: WebAssembly on (traps through APE's notes, memories as
+ segments, bounds checked against the length)
+
+wasm was off on plan9 (patch 0004: no signal handlers). Now on amd64:
+- WasmSignalHandlers: the trap handler through APE's sigaction with
+  SA_SIGINFO, whose context is the note's Ureg (pc, bp, sp); noted
+  resumes with what the handler set. Other architectures stay off.
+- no huge memory, and GetMaxOffsetGuardLimit 0: every offset is added
+  and checked in code, none left to a guard region (Plan 9 has no
+  PROT_NONE reservation).
+- a memory is a segment(3) of class memory (segattach): pages come when
+  touched; segdetach frees it.
+- bounds checks against the memory's length (as for tiny pages), every
+  unshared memory moves when it grows (canMovingGrow, movingGrowable),
+  so the instances get the new limit; a moving grow keeps the source's
+  maximum.
+Known deviation: an access reaching past the end (its start in bounds)
+reads the memory's own zeros instead of trapping.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../mozjs/js/src/vm/ArrayBufferObject.cpp     | 33 ++++++++++++++++---
+ mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp        | 15 +++++++++
+ mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp    |  6 ++++
+ mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h | 12 ++++++-
+ mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp   |  4 ++-
+ .../mozjs/js/src/wasm/WasmSignalHandlers.cpp  | 22 ++++++++++---
+ 6 files changed, 80 insertions(+), 12 deletions(-)
+
+diff --git a/mozjs-sys/mozjs/js/src/vm/ArrayBufferObject.cpp b/mozjs-sys/mozjs/js/src/vm/ArrayBufferObject.cpp
+index bd301b0c83723302e751506578a716f6446abdd7..310d0de00f85c2420c978c369524dd60218ae565 100644
+--- a/mozjs-sys/mozjs/js/src/vm/ArrayBufferObject.cpp
++++ b/mozjs-sys/mozjs/js/src/vm/ArrayBufferObject.cpp
+@@ -170,6 +170,16 @@ uint64_t js::WasmReservedBytes() { return wasmReservedBytes; }
+   return true;
+ }
+ 
++#ifdef __plan9__
++// 9space (Plan 9): a wasm memory is a segment of its own (segment(3), class
++// "memory", at an address the kernel chooses): its pages come as they are first
++// touched, so the mapped size is address space only, and segdetach gives all of
++// it back.  No protection beyond the committed part: wasm's bounds checks cover
++// every access (wasm::GetMaxOffsetGuardLimit is 0 on Plan 9).  APE's own calls.
++extern "C" void* _SEGATTACH(int, char*, void*, unsigned long);
++extern "C" int _SEGDETACH(void*);
++#endif
++
+ void* js::MapBufferMemory(wasm::AddressType t, wasm::PageSize pageSize,
+                           size_t mappedSize, size_t initialCommittedSize) {
+   MOZ_ASSERT(mappedSize % gc::SystemPageSize() == 0);
+@@ -202,6 +212,12 @@ void* js::MapBufferMemory(wasm::AddressType t, wasm::PageSize pageSize,
+     return nullptr;
+   }
+ 
++  gc::RecordMemoryAlloc(initialCommittedSize);
++#elif defined(__plan9__)
++  void* data = _SEGATTACH(0, const_cast<char*>("memory"), nullptr, mappedSize);
++  if (data == (void*)-1) {
++    return nullptr;
++  }
+   gc::RecordMemoryAlloc(initialCommittedSize);
+ #elif defined(__wasi__)
+   void* data = nullptr;
+@@ -248,8 +264,9 @@ bool js::CommitBufferMemory(void* dataEnd, size_t delta) {
+   if (!VirtualAlloc(dataEnd, delta, MEM_COMMIT, PAGE_READWRITE)) {
+     return false;
+   }
+-#elif defined(__wasi__)
+-  // posix_memalign'd memory is already committed
++#elif defined(__wasi__) || defined(__plan9__)
++  // posix_memalign'd memory is already committed (Plan 9: the segment's pages
++  // come when touched)
+   return true;
+ #else
+   if (mprotect(dataEnd, delta, PROT_READ | PROT_WRITE)) {
+@@ -278,6 +295,9 @@ void js::UnmapBufferMemory(wasm::AddressType t, void* base, size_t mappedSize,
+ #elif defined(__wasi__)
+   free(base);
+   (void)committedSize;
++#elif defined(__plan9__)
++  _SEGDETACH(base);
++  gc::RecordMemoryFree(committedSize);
+ #else
+   munmap(base, mappedSize);
+   gc::RecordMemoryFree(committedSize);
+@@ -2216,12 +2236,15 @@ ArrayBufferObject* ArrayBufferObject::wasmMovingGrowToPages(
+     return nullptr;
+   }
+ 
+-  Pages clampedMaxPages =
+-      wasm::ClampedMaxPages(t, newPages, Nothing(), /* hugeMemory */ false);
++  // 9space: the source's maximum carried over (Nothing where only memories
++  // without one move; Plan 9 moves those with one too, see
++  // WasmMemoryObject::movingGrowable)
++  Pages clampedMaxPages = wasm::ClampedMaxPages(
++      t, newPages, oldBuf->wasmSourceMaxPages(), /* hugeMemory */ false);
+   MOZ_ASSERT(newPages.pageSize() == oldBuf->wasmPageSize());
+   WasmArrayRawBuffer* newRawBuf = WasmArrayRawBuffer::AllocateWasm(
+       oldBuf->wasmAddressType(), oldBuf->wasmPageSize(), newPages,
+-      clampedMaxPages, Nothing(), Nothing());
++      clampedMaxPages, oldBuf->wasmSourceMaxPages(), Nothing());
+   if (!newRawBuf) {
+     return nullptr;
+   }
+diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp
+index ccd9cf46f468b3e4da2132e2653e68ff572cdde3..f53514b362030d2a5119ed66c81f1bd37b5dec12 100644
+--- a/mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp
++++ b/mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp
+@@ -3091,6 +3091,12 @@ bool WasmMemoryObject::isHuge() const {
+ }
+ 
+ bool WasmMemoryObject::movingGrowable() const {
++#ifdef __plan9__
++  // 9space (Plan 9): as MemoryDesc::canMovingGrow, also with a maximum
++  if (!isShared()) {
++    return !isHuge();
++  }
++#endif
+   return !isHuge() && !buffer().wasmSourceMaxPages();
+ }
+ 
+@@ -3098,6 +3104,15 @@ size_t WasmMemoryObject::boundsCheckLimit() const {
+   if (!buffer().isWasm() || isHuge()) {
+     return buffer().byteLength();
+   }
++#ifdef __plan9__
++  // 9space (Plan 9): no protected reservation beyond the length (segment(3)
++  // memory has no PROT_NONE): bounds checks against the length itself, as for
++  // tiny pages; a grow moves the memory and tells the instances
++  // (movingGrowable, Instance::onMovingGrowMemory).
++  if (!isShared()) {
++    return buffer().byteLength();
++  }
++#endif
+ #ifdef ENABLE_WASM_CUSTOM_PAGE_SIZES
+   // For tiny page sizes, we need to use the actual byte length as the bounds
+   // check as we cannot rely on virtual memory for accesses between the byte
+diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp
+index 0e3e6d3509adf47219f3d7b5482d3a8df6c73443..470383e4e4a6f44804d0d2a7dc698b7b8fcccae7 100644
+--- a/mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp
++++ b/mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp
+@@ -318,6 +318,12 @@ uint64_t wasm::GetMaxOffsetGuardLimit(bool hugeMemory, PageSize sz) {
+ #endif
+ 
+   uint64_t guardLimit = sz == PageSize::Standard ? OffsetGuardLimit : 0;
++#ifdef __plan9__
++  // 9space (Plan 9): no guard region after a memory (segment(3) memory faults only
++  // beyond its segment, and that may be another's): every offset is added and
++  // bounds checked in code, none left to a fault
++  guardLimit = 0;
++#endif
+ #ifdef WASM_SUPPORTS_HUGE_MEMORY
+   return hugeMemory ? HugeOffsetGuardLimit : guardLimit;
+ #else
+diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h b/mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h
+index 9f63c489cce29e6074e993868205340cf6a868fc..3cf4cee62c2367516bb5fa50189718659ee93dd9 100644
+--- a/mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h
++++ b/mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h
+@@ -877,7 +877,17 @@ struct MemoryDesc {
+   bool isShared() const { return limits.shared == Shareable::True; }
+ 
+   // Whether a backing store for this memory may move when grown.
+-  bool canMovingGrow() const { return limits.maximum.isNothing(); }
++  // 9space (Plan 9): every unshared memory moves when it grows (its bounds
++  // check limit is its length: no protected reservation, see
++  // WasmMemoryObject::boundsCheckLimit).
++  bool canMovingGrow() const {
++#ifdef __plan9__
++    if (!isShared()) {
++      return true;
++    }
++#endif
++    return limits.maximum.isNothing();
++  }
+ 
+   // Whether the boundsCheckLimit will always fit within 32 bits. See the SMDOC
+   // for "WASM Linear Memory structure".
+diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp
+index c30fc4c0300a4f9f9d304dca76423a1790bcea42..dc580d7f0b2305c4d15cd1193e7bdee846fb1681 100644
+--- a/mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp
++++ b/mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp
+@@ -141,7 +141,9 @@ bool wasm::IsHugeMemoryEnabled(wasm::AddressType t, wasm::PageSize sz) {
+ }
+ 
+ void ConfigureHugeMemory() {
+-#ifdef WASM_SUPPORTS_HUGE_MEMORY
++#if defined(WASM_SUPPORTS_HUGE_MEMORY) && !defined(__plan9__)
++  // 9space (Plan 9): no huge memory: it needs gigabytes of inaccessible
++  // reservation (mprotect), which Plan 9's segments have not
+   MOZ_ASSERT(!sHugeMemoryEnabled32);
+ 
+   if (JS::Prefs::wasm_disable_huge_memory()) {
+diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
+index 4e267d4c075cc39c65baf0f6ddf711bba0801543..2bd743c79aacbb9ca05fbd7c1cf1e507c630e6f0 100644
+--- a/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
++++ b/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
+@@ -39,10 +39,12 @@
+ using namespace js;
+ using namespace js::wasm;
+ 
+-// 9space (Plan 9): APE's notes give no ucontext to read and set registers in, so
+-// no wasm trap handling by signals: EnsureFullSignalHandlers says no, and wasm is
+-// off (HasSupport); the JS JIT does not need them.
+-#if defined(JS_CODEGEN_NONE) || defined(__plan9__)
++// 9space (Plan 9): APE's sigaction with SA_SIGINFO hands the handler the note's
++// Ureg (the registers at the trap) as its context, and noted(2) resumes with that
++// Ureg as the handler left it: the CONTEXT below.  Traps come as notes ("sys: trap:
++// invalid opcode" for ud2 is SIGILL, a fault SIGSEGV with si_addr).  Other
++// architectures than amd64 have no CONTEXT here yet: wasm stays off there.
++#if defined(JS_CODEGEN_NONE) || (defined(__plan9__) && !defined(__x86_64__))
+ #  define WASM_NO_SIGNAL_HANDLERS 1
+ #endif
+ 
+@@ -67,7 +69,15 @@ using namespace js::wasm;
+ #    endif
+ #  endif
+ 
+-#  if defined(XP_WIN)
++#  if defined(__plan9__)
++#    ifndef _PLAN9_SOURCE
++#      define _PLAN9_SOURCE
++#    endif
++#    include <ureg.h>
++#    define RIP_sig(p) ((p)->pc)
++#    define RBP_sig(p) ((p)->bp)
++#    define RSP_sig(p) ((p)->sp)
++#  elif defined(XP_WIN)
+ #    define EIP_sig(p) ((p)->Eip)
+ #    define EBP_sig(p) ((p)->Ebp)
+ #    define ESP_sig(p) ((p)->Esp)
+@@ -388,6 +398,8 @@ struct macos_aarch64_context {
+ #    else
+ #      error Unsupported architecture
+ #    endif
++#  elif defined(__plan9__)
++#    define CONTEXT struct Ureg
+ #  elif !defined(XP_WIN)
+ #    define CONTEXT ucontext_t
+ #  endif

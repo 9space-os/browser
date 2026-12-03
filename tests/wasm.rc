@@ -1,0 +1,11 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/wasm.rc: WebAssembly in servoshot (pages/wasm.html: a module's arithmetic, its traps
+# (unreachable, out of bounds, a division by zero, recursion), memory.grow within and past its
+# maximum); one "wasm ok NAME" or "wasm FAIL NAME: got, want" a check, then "wasm done N failed".
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+gpu
+SERVOSHOT_GPU=1
+$tests/servoshot file://$tests/pages/wasm.html /tmp/wasm.png 800x600 2000 30 >[2=1] | grep '^console Log: wasm ' | sed 's/^console Log: //'

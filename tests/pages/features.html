@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html><body><script>
+function t(n, f){ var v; try { v = f(); } catch(e) { v = 'throws ' + e; } console.log('feature ' + n + ': ' + v); }
+t('secure', () => window.isSecureContext);
+t('crypto', () => typeof window.crypto);
+t('crypto.subtle', () => typeof (window.crypto && window.crypto.subtle));
+t('getRandomValues', () => typeof (window.crypto && window.crypto.getRandomValues));
+t('WebAssembly', () => typeof WebAssembly);
+t('WebAssembly.Module', () => typeof WebAssembly.Module);
+t('wasm compile', () => { new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0])); return 'ok'; });
+t('createSVGRect', () => typeof document.createElementNS('http://www.w3.org/2000/svg','svg').createSVGRect);
+t('SVGFEColorMatrixElement', () => typeof SVGFEColorMatrixElement);
+t('serviceWorker', () => typeof navigator.serviceWorker);
+t('indexedDB', () => typeof window.indexedDB);
+t('localStorage', () => { localStorage.setItem('x','y'); return localStorage.getItem('x'); });
+t('Worker', () => typeof Worker);
+t('SharedWorker', () => typeof SharedWorker);
+t('WebSocket', () => typeof WebSocket);
+t('Notification', () => typeof Notification);
+t('BroadcastChannel', () => typeof BroadcastChannel);
+t('TextDecoder', () => typeof TextDecoder);
+t('structuredClone', () => typeof structuredClone);
+t('ResizeObserver', () => typeof ResizeObserver);
+t('IntersectionObserver', () => typeof IntersectionObserver);
+t('Intl.Segmenter', () => typeof Intl.Segmenter);
+document.title = 'done';
+</script></body></html>

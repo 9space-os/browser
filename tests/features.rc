@@ -1,0 +1,11 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/features.rc: which web platform features servoshot has (pages/features.html), one
+# "feature NAME: VALUE" line each; SERVOSHOT_PREFS sets preferences to try
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+gpu
+SERVOSHOT_GPU=1
+SERVOSHOT_PREFS='dom_indexeddb_enabled=true'
+$tests/servoshot file://$tests/pages/features.html /tmp/f.png 800x600 2000 30 >[2=1] | grep 'feature '

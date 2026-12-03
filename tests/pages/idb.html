@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html><body><script>
+// tests/idb.rc: IndexedDB (dom_indexeddb_enabled): stores with a simple and a compound key path,
+// add, get, an index; one "idb ok NAME" or "idb FAIL NAME: got, want" a check, then "idb done"
+var nfail = 0;
+function check(n, got, want){ if(String(got) == String(want)) console.log('idb ok ' + n); else { nfail++; console.log('idb FAIL ' + n + ': ' + got + ', want ' + want); } }
+function done(){ console.log('idb done ' + nfail + ' failed'); document.title = 'done'; }
+var req = indexedDB.open('t' + Date.now());
+req.onerror = () => { check('open', 'error ' + (req.error && req.error.name), 'success'); done(); };
+req.onupgradeneeded = () => {
+  var db = req.result;
+  try {
+    var s = db.createObjectStore('plain', {keyPath: 'id'});
+    s.add({id: 1, v: 'one'});
+    var c = db.createObjectStore('compound', {keyPath: ['id', 'index']});
+    c.createIndex('id', 'id', {unique: false});
+    c.add({id: 'a', index: 0, v: 'a0'});
+    c.add({id: 'a', index: 1, v: 'a1'});
+    check('compound key path add', 'ok', 'ok');
+  } catch(e) { check('compound key path add', 'throws ' + e.name, 'ok'); }
+};
+req.onsuccess = () => {
+  var db = req.result;
+  var t = db.transaction(['plain', 'compound']);
+  t.objectStore('plain').get(1).onsuccess = (e) => check('get by a simple key', e.target.result && e.target.result.v, 'one');
+  t.objectStore('compound').get(['a', 1]).onsuccess = (e) => check('get by a compound key', e.target.result && e.target.result.v, 'a1');
+  try { t.objectStore('compound').index('id').get('a').onsuccess = (e) => check('get by an index', e.target.result && e.target.result.id, 'a'); }
+  catch(e) { check('get by an index', 'throws ' + e.name, 'a'); }
+  t.oncomplete = done;
+  t.onerror = () => { check('transaction', 'error', 'complete'); done(); };
+};
+</script></body></html>

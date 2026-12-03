@@ -1,0 +1,14 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/idb.rc: IndexedDB in servoshot (pages/idb.html), behind dom_indexeddb_enabled
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+gpu
+SERVOSHOT_GPU=1
+SERVOSHOT_PREFS='dom_indexeddb_enabled=true'
+net
+web
+pages
+$tests/servoshot http://127.1:8080/idb.html /tmp/idb.png 800x600 2000 30 >[2=1] | grep '^console Log: idb |console Error' | sed 's/^console Log: //'
+echo kill > /proc/$pagespid/note; echo kill > /proc/$webpid/note

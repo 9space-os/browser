@@ -32,6 +32,14 @@ fn net {
 	test -e /net/dns || ndb/dns -r
 }
 
+# pages: tests/pages over HTTP on 127.1:8080 (pageserve.rc), for pages that need an
+# origin (file: is opaque: IndexedDB, localStorage refuse it); after net and web
+fn pages {
+	aux/listen1 -t tcp!127.1!8080 /bin/rc $tests/pageserve.rc >[2]/dev/null &
+	pagespid=$apid
+	sleep 0.5
+}
+
 # web [flags]: webfs-rs of /tests on /mnt/web, in this (private) name space, whatever
 # webfs the name space had there before (the X1's 9front webfs on /mnt/web made the
 # study's "test -e /mnt/web/clone ||" skip webfs-rs); its log in /tmp/webfs.log

@@ -1,0 +1,32 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/pageserve.rc: one HTTP/1.0 answer from tests/pages, for aux/listen1 (lib.rc's pages):
+# GET /NAME gives pages/NAME (no subdirectory, no ".."), else 404; the connection closes after it
+rfork e
+dir=`{basename -d $0}^/pages
+req=`{read}
+# the headers, up to the empty line (CR LF: one word of one character)
+while(l=`{read} && ! ~ $#l 0 && ! ~ $"l ?)
+	;
+name=`{echo $req(2) | sed 's|^/||; s|[?#].*||'}
+if(~ $name '' || ~ $name */* || ~ $name .* || ! test -f $dir/$name){
+	echo 'HTTP/1.0 404 Not Found'
+	echo 'Content-Type: text/plain'
+	echo 'Connection: close'
+	echo
+	echo not found
+	exit
+}
+switch($name){
+case *.html;	type=text/html
+case *.css;	type=text/css
+case *.svg;	type=image/svg+xml
+case *.js;	type=text/javascript
+case *;	type=application/octet-stream
+}
+# lines end in LF alone (rc's echo has no escapes): HTTP clients take that (RFC 9112 2.2)
+echo 'HTTP/1.0 200 OK'
+echo 'Content-Type: '^$type
+echo 'Connection: close'
+echo
+cat $dir/$name

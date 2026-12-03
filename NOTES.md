@@ -859,3 +859,14 @@ access whose start is in bounds but whose end is past the length reads zeros ins
 trapping (the index alone is checked without custom page sizes; the bytes are the memory's own).
 tests/features.rc (pages/features.html) lists what the web platform has (crypto, WebAssembly,
 SVG DOM, service workers, IndexedDB, ...); SERVOSHOT_PREFS tries preferences.
+
+### IndexedDB: compound key paths; what Element still lacks (2026-12-03)
+With WebAssembly and SubtleCrypto, app.element.io (guest, dom_indexeddb_enabled) names only svg
+and svgfilters as missing (the SVG DOM: createSVGRect, SVGFEColorMatrixElement; upstream has
+none) and then failed to open its log database: DataError on add() to a store with keyPath
+["id", "index"]. Servo built the compound key as a plain object, not an Array (patch 0028,
+servo key.rs). tests/idb.rc (pages/idb.html, served over HTTP by tests/pageserve.rc: file: is
+an opaque origin, IndexedDB refuses it): the compound add and get, a simple get, ok.
+Upstream's IDBIndex has only openCursor/openKeyCursor: get, getKey, getAll, getAllKeys and
+count are commented out of its IDL (the test's index get is a TypeError); Element's stores and
+the Matrix SDK's crypto store use them.

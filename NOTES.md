@@ -879,3 +879,16 @@ IndexedDB on by default (patch 0031); with it, realweb rep5 plus github keen-cod
 the IndexedDB manager panicked at the end of tagesschau.de's runs (Disconnected: a database
 deleted after the client storage thread had gone); patch 0030 answers an error instead (5/5
 tagesschau, no panic).
+
+### app.element.io runs; overlay scrollbars (2026-12-04)
+In ~/9space (venus) Element logs in, its Matrix crypto runs as wasm with its IndexedDB store,
+and the device was verified (with the older Element app on the other device). Fixed on the way:
+APE's mkdir (tree 1b45ae6c4: SQLITE_PERM under concurrent IndexedDB connections), webfs-rs's
+timeout (8a6884c: /sync, a 30 s long poll, was cut at 10 s, "CORS check failed"), the instance's
+clock (dist 0e2cc68: an hour slow, verification requests dropped).
+Servo draws no scrollbars (servo#42252): patch 0032 (servo commit "paint: overlay scrollbars")
+draws them in the painter's root display list above the page, positioned by property bindings
+that the dynamic properties move at every scroll; a thumb drags, the track pages. Seen in a
+guest picture (servoshot); dragging to be tried by hand.
+Open with Element: no service workers (its authenticated media), the newest messages not at
+the bottom on opening (the read marker; left as it is for now).

@@ -1,0 +1,716 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 4 Dec 2026 12:56:54 +0100
+Subject: [PATCH] paint: overlay scrollbars (Servo draws none: servo#42252)
+
+For each scroll node of a WebView's root pipeline that the user may scroll
+(InputEvents, not overflow: hidden) along an axis with something to
+scroll, the painter draws a track at the node's edge and a thumb in its
+root display list, above the page's iframe. Their places are property
+bindings (the bar's frame, its thumb's), set with the dynamic properties
+at every scroll: the thumb follows asynchronous scrolling without a new
+display list. The root display list is sent anew with each of the root
+pipeline's display lists (the bars follow its scroll tree). A press on a
+thumb drags it, one on the track pages; both stay in the painter.
+
+Seen in a guest (servoshot): a scrolled box's bar with its thumb where it
+is scrolled to, and the page's. Dragging still to be tried by hand.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/paint/lib.rs              |   1 +
+ components/paint/painter.rs          | 128 ++++++++++++-
+ components/paint/scrollbars.rs       | 259 +++++++++++++++++++++++++++
+ components/paint/webview_renderer.rs | 159 +++++++++++++++-
+ 4 files changed, 538 insertions(+), 9 deletions(-)
+ create mode 100644 components/paint/scrollbars.rs
+
+diff --git a/components/paint/lib.rs b/components/paint/lib.rs
+index 80698f4fdffa5a3e7606adc4df2c4d833928dc4b..cfe5a516da561a952fb1457bc89cdbb8af18a937 100644
+--- a/components/paint/lib.rs
++++ b/components/paint/lib.rs
+@@ -32,6 +32,7 @@ mod touch;
+ mod web_content_animation;
+ #[cfg(feature = "webgl")]
+ mod webrender_external_images;
++mod scrollbars;
+ mod webview_renderer;
+ 
+ /// Data used to initialize the `Paint` subsystem.
+diff --git a/components/paint/painter.rs b/components/paint/painter.rs
+index 4a4ba11416da9d4bc7405817a45f54de5cd25715..a18fd4af8aa6d0d107cd53ff4241ce45e188b6e1 100644
+--- a/components/paint/painter.rs
++++ b/components/paint/painter.rs
+@@ -53,7 +53,7 @@ use webrender_api::{
+     FontInstanceKey, FontInstanceOptions, FontInstancePlatformOptions, FontKey, FontVariation,
+     ImageData, ImageKey, NativeFontHandle, PipelineId as WebRenderPipelineId, PropertyBinding,
+     PropertyBindingKey, PropertyValue, ReferenceFrameKind, RenderReasons, SampledScrollOffset,
+-    SpaceAndClipInfo, SpatialId, TransformStyle,
++    SpaceAndClipInfo, SpatialId, TransformStyle, CommonItemProperties,
+ };
+ use wr_malloc_size_of::MallocSizeOfOps;
+ 
+@@ -313,7 +313,7 @@ impl Painter {
+ 
+     pub(crate) fn perform_updates(&mut self) {
+         let mut need_zoom = false;
+-        let scroll_offset_updates: Vec<_> = self
++        let mut scroll_offset_updates: Vec<_> = self
+             .webview_renderers
+             .values_mut()
+             .filter_map(|webview_renderer| {
+@@ -323,6 +323,10 @@ impl Painter {
+                 scroll_result
+             })
+             .collect();
++        // 9space: the scrolls of the overlay scrollbars (a thumb dragged, a track pressed)
++        for webview_renderer in self.webview_renderers.values_mut() {
++            scroll_offset_updates.extend(webview_renderer.take_scrollbar_scrolls());
++        }
+ 
+         let dynamic_properties_updated =
+             self.web_content_animator.update(&self.webview_renderers) || need_zoom;
+@@ -648,7 +652,7 @@ impl Painter {
+     fn add_dynamic_properties_to_transaction(&self, transaction: &mut Transaction) {
+         transaction.reset_dynamic_properties();
+         let colors = self.web_content_animator.values(&self.webview_renderers);
+-        let transforms: Vec<_> = self
++        let mut transforms: Vec<_> = self
+             .webview_renderers
+             .values()
+             .filter_map(|webview_renderer| {
+@@ -661,6 +665,24 @@ impl Painter {
+                 })
+             })
+             .collect();
++        // 9space: the scrollbars where their nodes are scrolled to now
++        for webview_renderer in self.webview_renderers.values() {
++            if webview_renderer.hidden() {
++                continue;
++            }
++            let bars = webview_renderer.scrollbars.borrow().clone();
++            for (index, axis, placement) in webview_renderer.scrollbar_placements() {
++                let bar = &bars[index];
++                transforms.push(PropertyValue {
++                    key: bar.frame_key,
++                    value: crate::scrollbars::frame_transform(&placement),
++                });
++                transforms.push(PropertyValue {
++                    key: bar.thumb_key,
++                    value: crate::scrollbars::thumb_transform(&placement, axis),
++                });
++            }
++        }
+         transaction.append_dynamic_properties(DynamicProperties {
+             transforms,
+             floats: Vec::new(),
+@@ -668,6 +690,97 @@ impl Painter {
+         });
+     }
+ 
++    /// 9space: the overlay scrollbars of a WebView's root pipeline (scrollbars.rs), above its
++    /// iframe: for each, a reference frame at its node's clip box (a property binding), a
++    /// clip to that box, the track and, in another bound frame, the thumb.
++    fn push_scrollbars(
++        &self,
++        builder: &mut webrender_api::DisplayListBuilder,
++        webview_renderer: &WebViewRenderer,
++        webview_reference_frame: SpatialId,
++    ) {
++        let Some(details) = webview_renderer
++            .root_pipeline_id
++            .and_then(|id| webview_renderer.pipelines.get(&id))
++        else {
++            *webview_renderer.scrollbars.borrow_mut() = Vec::new();
++            return;
++        };
++        let Some(pipeline_id) = webview_renderer.root_pipeline_id else {
++            return;
++        };
++        let bars = crate::scrollbars::collect(
++            pipeline_id,
++            &details.scroll_tree,
++            &mut webview_renderer.scrollbar_keys.borrow_mut(),
++            || self.generate_property_binding_key(),
++        );
++        *webview_renderer.scrollbars.borrow_mut() = bars;
++        let track_color = ColorF::new(0.0, 0.0, 0.0, 0.08);
++        let thumb_color = ColorF::new(0.0, 0.0, 0.0, 0.45);
++        for (index, axis, placement) in webview_renderer.scrollbar_placements() {
++            let bar = webview_renderer.scrollbars.borrow()[index].clone();
++            let frame = builder.push_reference_frame(
++                LayoutPoint::zero(),
++                webview_reference_frame,
++                TransformStyle::Flat,
++                PropertyBinding::Binding(
++                    bar.frame_key,
++                    crate::scrollbars::frame_transform(&placement),
++                ),
++                ReferenceFrameKind::Transform {
++                    is_2d_scale_translation: true,
++                    should_snap: true,
++                    paired_with_perspective: false,
++                },
++            );
++            let clip = builder.define_clip_rect(frame, placement.clip);
++            let clip_chain = builder.define_clip_chain(None, [clip]);
++            builder.push_rect(
++                &CommonItemProperties::new(
++                    placement.track,
++                    SpaceAndClipInfo {
++                        spatial_id: frame,
++                        clip_chain_id: clip_chain,
++                    },
++                ),
++                placement.track,
++                track_color,
++            );
++            let thumb_frame = builder.push_reference_frame(
++                LayoutPoint::zero(),
++                frame,
++                TransformStyle::Flat,
++                PropertyBinding::Binding(
++                    bar.thumb_key,
++                    crate::scrollbars::thumb_transform(&placement, axis),
++                ),
++                ReferenceFrameKind::Transform {
++                    is_2d_scale_translation: true,
++                    should_snap: true,
++                    paired_with_perspective: false,
++                },
++            );
++            // the thumb at the track's start, moved by its frame; inset by a pixel
++            let thumb = crate::scrollbars::Placement { thumb_pos: 0.0, ..placement }
++                .thumb(axis)
++                .inflate(-1.5, -1.5);
++            builder.push_rect(
++                &CommonItemProperties::new(
++                    thumb,
++                    SpaceAndClipInfo {
++                        spatial_id: thumb_frame,
++                        clip_chain_id: clip_chain,
++                    },
++                ),
++                thumb,
++                thumb_color,
++            );
++            builder.pop_reference_frame();
++            builder.pop_reference_frame();
++        }
++    }
++
+     /// Set the root pipeline for our WebRender scene to a display list that consists of an iframe
+     /// for each visible top-level browsing context, applying a transformation on the root for
+     /// pinch zoom, page zoom, and HiDPI scaling.
+@@ -729,6 +842,7 @@ impl Painter {
+                 pipeline_id.into(),
+                 true,
+             );
++            self.push_scrollbars(&mut builder, webview_renderer, webview_reference_frame);
+         }
+ 
+         let built_display_list = builder.end();
+@@ -793,7 +907,8 @@ impl Painter {
+         }
+ 
+         let mut transaction = Transaction::new();
+-        if dynamic_properties_updated {
++        // 9space: a scroll moves the overlay scrollbars too (dynamic properties)
++        if dynamic_properties_updated || !scroll_offset_updates.is_empty() {
+             self.add_dynamic_properties_to_transaction(&mut transaction);
+         }
+ 
+@@ -1106,7 +1221,10 @@ impl Painter {
+ 
+         let mut transaction = Transaction::new();
+         let is_root_pipeline = Some(pipeline_id.into()) == webview_renderer.root_pipeline_id;
+-        if is_root_pipeline && old_scale != webview_renderer.device_pixels_per_page_pixel() {
++        // 9space: the root display list anew with each of the root pipeline's display lists:
++        // the overlay scrollbars follow its scroll tree (was: only when the scale changed)
++        let _ = old_scale;
++        if is_root_pipeline {
+             self.send_root_pipeline_display_list_in_transaction(&mut transaction);
+         }
+ 
+diff --git a/components/paint/scrollbars.rs b/components/paint/scrollbars.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f017fcd6623c7073b5cf160c917f6b418ae4632c
+--- /dev/null
++++ b/components/paint/scrollbars.rs
+@@ -0,0 +1,259 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! 9space: overlay scrollbars. Servo draws none (servo#42252): a page or a box
++//! that scrolls (app.element.io's timeline) could only be moved by the wheel.
++//!
++//! The painter draws a bar for each scroll node of a WebView's root pipeline that the
++//! user may scroll (`ScrollType::InputEvents`, not `overflow: hidden`) along an axis
++//! with something to scroll: a track at the node's edge and a thumb, in the painter's
++//! own root display list, above the page's iframe. Their places are WebRender
++//! property bindings (a transform for the bar, one for its thumb): a scroll moves them
++//! through the dynamic properties, with no new display list, as the painter's
++//! scrolling is asynchronous to layout. A press on a thumb drags it, one on the track
++//! pages; both stay in the painter (the page sees no event).
++
++use rustc_hash::FxHashMap;
++use servo_base::id::{PipelineId, ScrollTreeNodeId};
++use webrender_api::units::{
++    LayoutPoint, LayoutRect, LayoutSize, LayoutTransform, LayoutVector2D,
++};
++use webrender_api::{ExternalScrollId, PropertyBindingKey};
++
++use paint_api::display_list::{ScrollTree, ScrollType, ScrollableNodeInfo, SpatialTreeNodeInfo};
++
++/// The bar's breadth, in page pixels.
++pub(crate) const BAR: f32 = 10.0;
++/// The thumb's shortest length, in page pixels.
++const MIN_THUMB: f32 = 24.0;
++
++#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
++pub(crate) enum Axis {
++    X,
++    Y,
++}
++
++/// A bar of one scroll node along one axis, with its property binding keys.
++#[derive(Clone, Debug)]
++pub(crate) struct Scrollbar {
++    pub pipeline_id: PipelineId,
++    pub external_id: ExternalScrollId,
++    pub axis: Axis,
++    pub frame_key: PropertyBindingKey<LayoutTransform>,
++    pub thumb_key: PropertyBindingKey<LayoutTransform>,
++}
++
++/// Where a bar is now: in the WebView's reference frame (page pixels), its node's
++/// clip box's origin; relative to that, the track; along the axis, the thumb.
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct Placement {
++    pub origin: LayoutPoint,
++    /// The node's clip box, relative to `origin` (at 0, 0): the bars are clipped to it.
++    pub clip: LayoutRect,
++    pub track: LayoutRect,
++    pub thumb_len: f32,
++    pub thumb_pos: f32,
++    /// The scroll offset along the axis and its range.
++    pub offset: f32,
++    pub min: f32,
++    pub max: f32,
++}
++
++impl Placement {
++    /// The thumb's rectangle relative to `origin`.
++    pub fn thumb(&self, axis: Axis) -> LayoutRect {
++        match axis {
++            Axis::Y => LayoutRect::from_origin_and_size(
++                LayoutPoint::new(self.track.min.x, self.track.min.y + self.thumb_pos),
++                LayoutSize::new(self.track.width(), self.thumb_len),
++            ),
++            Axis::X => LayoutRect::from_origin_and_size(
++                LayoutPoint::new(self.track.min.x + self.thumb_pos, self.track.min.y),
++                LayoutSize::new(self.thumb_len, self.track.height()),
++            ),
++        }
++    }
++
++    /// Scroll offset per pixel the thumb moves.
++    pub fn scale(&self) -> f32 {
++        let free = self.track_len() - self.thumb_len;
++        if free > 0.0 { (self.max - self.min) / free } else { 0.0 }
++    }
++
++    fn track_len(&self) -> f32 {
++        self.track.width().max(self.track.height())
++    }
++}
++
++/// The range of a node's scroll offset along an axis (as `ScrollableNodeInfo::scroll_range`).
++fn range(info: &ScrollableNodeInfo, axis: Axis) -> (f32, f32) {
++    let min = (info.content_rect.min - info.clip_rect.min).min(LayoutVector2D::zero());
++    let max = (info.content_rect.max - info.clip_rect.max).max(LayoutVector2D::zero());
++    match axis {
++        Axis::X => (min.x, max.x),
++        Axis::Y => (min.y, max.y),
++    }
++}
++
++fn scrollable(info: &ScrollableNodeInfo, axis: Axis) -> bool {
++    let sensitivity = match axis {
++        Axis::X => info.scroll_sensitivity.x,
++        Axis::Y => info.scroll_sensitivity.y,
++    };
++    let (min, max) = range(info, axis);
++    sensitivity.contains(ScrollType::InputEvents) && max - min >= 1.0
++}
++
++/// The bars of a scroll tree, their keys kept from `keys` (one pair per node and axis
++/// for as long as it scrolls) or made by `new_key`.
++pub(crate) fn collect(
++    pipeline_id: PipelineId,
++    tree: &ScrollTree,
++    keys: &mut FxHashMap<(PipelineId, ExternalScrollId, Axis), Scrollbar>,
++    mut new_key: impl FnMut() -> PropertyBindingKey<LayoutTransform>,
++) -> Vec<Scrollbar> {
++    let mut bars = Vec::new();
++    for node in tree.nodes.iter() {
++        let SpatialTreeNodeInfo::Scroll(ref info) = node.info else {
++            continue;
++        };
++        for axis in [Axis::Y, Axis::X] {
++            if !scrollable(info, axis) {
++                continue;
++            }
++            let bar = keys
++                .entry((pipeline_id, info.external_id, axis))
++                .or_insert_with(|| Scrollbar {
++                    pipeline_id,
++                    external_id: info.external_id,
++                    axis,
++                    frame_key: new_key(),
++                    thumb_key: new_key(),
++                })
++                .clone();
++            bars.push(bar);
++        }
++    }
++    bars
++}
++
++/// Where `bar` is now in `tree`, its WebView's root pipeline at `frame_origin` in the
++/// WebView's reference frame; none if its node no longer scrolls along the axis.
++pub(crate) fn place(tree: &ScrollTree, bar: &Scrollbar, frame_origin: LayoutPoint) -> Option<Placement> {
++    let (index, node) = tree.nodes.iter().enumerate().find(|(_, node)| {
++        matches!(&node.info, SpatialTreeNodeInfo::Scroll(info) if info.external_id == bar.external_id)
++    })?;
++    let _ = index;
++    let SpatialTreeNodeInfo::Scroll(ref info) = node.info else {
++        return None;
++    };
++    if !scrollable(info, bar.axis) {
++        return None;
++    }
++    // the clip box is in the parent's coordinates: to the root's, then the frame's
++    let parent: Option<ScrollTreeNodeId> = node.parent;
++    let corner = match parent {
++        Some(parent) => tree
++            .cumulative_node_to_root_transform(parent)
++            .to_transform()
++            .transform_point2d(info.clip_rect.min)?,
++        None => info.clip_rect.min,
++    };
++    let origin = frame_origin + corner.to_vector();
++    let size = info.clip_rect.size();
++    let other = match bar.axis {
++        Axis::X => Axis::Y,
++        Axis::Y => Axis::X,
++    };
++    // a corner left free where both bars are
++    let corner_free = if scrollable(info, other) { BAR } else { 0.0 };
++    let (track, len, view, content) = match bar.axis {
++        Axis::Y => {
++            let len = (size.height - corner_free).max(0.0);
++            (
++                LayoutRect::from_origin_and_size(
++                    LayoutPoint::new(size.width - BAR, 0.0),
++                    LayoutSize::new(BAR, len),
++                ),
++                len,
++                size.height,
++                info.content_rect.height(),
++            )
++        },
++        Axis::X => {
++            let len = (size.width - corner_free).max(0.0);
++            (
++                LayoutRect::from_origin_and_size(
++                    LayoutPoint::new(0.0, size.height - BAR),
++                    LayoutSize::new(len, BAR),
++                ),
++                len,
++                size.width,
++                info.content_rect.width(),
++            )
++        },
++    };
++    if len < MIN_THUMB {
++        return None;
++    }
++    let thumb_len = (len * view / content.max(view)).clamp(MIN_THUMB.min(len), len);
++    let (min, max) = range(info, bar.axis);
++    let offset = match bar.axis {
++        Axis::X => info.offset.x,
++        Axis::Y => info.offset.y,
++    };
++    let fraction = if max > min { ((offset - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
++    Some(Placement {
++        origin,
++        clip: LayoutRect::from_origin_and_size(LayoutPoint::zero(), size),
++        track,
++        thumb_len,
++        thumb_pos: fraction * (len - thumb_len),
++        offset,
++        min,
++        max,
++    })
++}
++
++/// The bar's transform: to its node's clip box.
++pub(crate) fn frame_transform(p: &Placement) -> LayoutTransform {
++    LayoutTransform::translation(p.origin.x, p.origin.y, 0.0)
++}
++
++/// The thumb's transform within the bar: along the axis.
++pub(crate) fn thumb_transform(p: &Placement, axis: Axis) -> LayoutTransform {
++    match axis {
++        Axis::X => LayoutTransform::translation(p.thumb_pos, 0.0, 0.0),
++        Axis::Y => LayoutTransform::translation(0.0, p.thumb_pos, 0.0),
++    }
++}
++
++/// A drag of a thumb: where it began along the axis (page pixels) and the offset then.
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct Drag {
++    pub bar: usize,
++    pub start: f32,
++    pub start_offset: f32,
++    pub scale: f32,
++}
++
++/// What a press at `point` (the WebView's frame, page pixels) is on: the bar's index and
++/// whether on its thumb, the topmost (last drawn) first.
++pub(crate) fn hit(placements: &[(usize, Axis, Placement)], point: LayoutPoint) -> Option<(usize, bool)> {
++    placements.iter().rev().find_map(|(index, axis, p)| {
++        let local = point - p.origin.to_vector();
++        if !p.clip.contains(local) || !p.track.contains(local) {
++            return None;
++        }
++        Some((*index, p.thumb(*axis).contains(local)))
++    })
++}
++
++/// The coordinate of `point` along `axis`.
++pub(crate) fn along(point: LayoutPoint, axis: Axis) -> f32 {
++    match axis {
++        Axis::X => point.x,
++        Axis::Y => point.y,
++    }
++}
+diff --git a/components/paint/webview_renderer.rs b/components/paint/webview_renderer.rs
+index dec67be851a695f6a4a52c6f528905006836f223..caf59eedb5e14327499b0c52d6d6fcff2d8d3974 100644
+--- a/components/paint/webview_renderer.rs
++++ b/components/paint/webview_renderer.rs
+@@ -2,13 +2,14 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
+-use std::cell::Cell;
++use std::cell::{Cell, RefCell};
+ use std::collections::hash_map::Entry;
+ use std::rc::Rc;
+ 
+ use crossbeam_channel::Sender;
+ use embedder_traits::{
+-    AnimationState, InputEvent, InputEventAndId, InputEventId, InputEventResult,
++    AnimationState, InputEvent, InputEventAndId, InputEventId, InputEventResult, MouseButton,
++    MouseButtonAction,
+     PaintHitTestResult, Scroll, TouchEvent, TouchEventType, ViewportDetails, WebViewPoint,
+     WheelEvent,
+ };
+@@ -29,8 +30,8 @@ use servo_geometry::{DeviceIndependentPixel, FastLayoutTransform, au_rect_to_f32
+ use style_traits::CSSPixel;
+ use webrender::RenderApi;
+ use webrender_api::units::{
+-    Au, DevicePixel, DevicePoint, DeviceRect, DeviceVector2D, LayoutTransform, LayoutVector2D,
+-    RectExt,
++    Au, DevicePixel, DevicePoint, DeviceRect, DeviceVector2D, LayoutPoint, LayoutTransform,
++    LayoutVector2D, RectExt,
+ };
+ use webrender_api::{DocumentId, ExternalScrollId, PropertyBindingKey, ScrollLocation};
+ 
+@@ -39,6 +40,7 @@ use crate::painter::Painter;
+ use crate::pinch_zoom::PinchZoom;
+ use crate::pipeline_details::PipelineDetails;
+ use crate::refresh_driver::BaseRefreshDriver;
++use crate::scrollbars::{self, Axis, Drag, Placement, Scrollbar};
+ use crate::touch::{
+     PanPolicyInput, PendingTouchInputEvent, TouchHandler, TouchIdMoveTracking, TouchMoveAllowed,
+     TouchSequenceState,
+@@ -104,6 +106,13 @@ pub(crate) struct WebViewRenderer {
+     /// but are waiting for processing. When they are handled by script, they may trigger
+     /// scroll events depending on whether `preventDefault()` was called on the event.
+     pending_wheel_events: FxHashMap<InputEventId, WheelEvent>,
++    /// 9space: the overlay scrollbars of the root pipeline (scrollbars.rs): the bars of
++    /// the last root display list, their keys by node and axis, a thumb being dragged,
++    /// and the scrolls the bars made, for the painter's next update.
++    pub(crate) scrollbars: RefCell<Vec<Scrollbar>>,
++    pub(crate) scrollbar_keys: RefCell<FxHashMap<(PipelineId, ExternalScrollId, Axis), Scrollbar>>,
++    scrollbar_drag: Option<Drag>,
++    scrollbar_scrolls: Vec<ScrollResult>,
+     /// Touch input state machine
+     touch_handler: TouchHandler,
+     /// "Desktop-style" zoom that resizes the viewport to fit the window.
+@@ -160,6 +169,10 @@ impl WebViewRenderer {
+             touch_handler: TouchHandler::new(webview_id),
+             pending_scroll_zoom_events: Default::default(),
+             pending_wheel_events: Default::default(),
++            scrollbars: Default::default(),
++            scrollbar_keys: Default::default(),
++            scrollbar_drag: None,
++            scrollbar_scrolls: Vec::new(),
+             page_zoom: DEFAULT_PAGE_ZOOM,
+             pinch_zoom: PinchZoom::new(rect),
+             hidpi_scale_factor: Scale::new(hidpi_scale_factor.0),
+@@ -483,6 +496,11 @@ impl WebViewRenderer {
+         repaint_reason: &Cell<RepaintReason>,
+         event_and_id: InputEventAndId,
+     ) -> bool {
++        // 9space: a press on a scrollbar, and the drag after it, are the painter's: the
++        // page does not see them (false: not dispatched, servo answers the embedder)
++        if self.scrollbar_input(&event_and_id.event) {
++            return false;
++        }
+         if let InputEvent::Touch(touch_event) = event_and_id.event {
+             return self.on_touch_event(render_api, repaint_reason, touch_event, event_and_id.id);
+         }
+@@ -1209,6 +1227,139 @@ impl WebViewRenderer {
+         }
+     }
+ 
++    /// 9space: the origin of the root pipeline's iframe in the WebView's reference frame
++    /// (page pixels), as the painter's root display list places it.
++    pub(crate) fn scrollbar_frame_origin(&self) -> LayoutPoint {
++        let scaled = self.rect / self.device_pixels_per_page_pixel_not_including_pinch_zoom();
++        LayoutPoint::new(scaled.min.x, scaled.min.y)
++    }
++
++    /// 9space: where the bars of the last root display list are now.
++    pub(crate) fn scrollbar_placements(&self) -> Vec<(usize, Axis, Placement)> {
++        let Some(details) = self.root_pipeline_id.and_then(|id| self.pipelines.get(&id)) else {
++            return Vec::new();
++        };
++        let origin = self.scrollbar_frame_origin();
++        self.scrollbars
++            .borrow()
++            .iter()
++            .enumerate()
++            .filter_map(|(index, bar)| {
++                scrollbars::place(&details.scroll_tree, bar, origin).map(|p| (index, bar.axis, p))
++            })
++            .collect()
++    }
++
++    /// 9space: the scrolls the bars made since the last call.
++    pub(crate) fn take_scrollbar_scrolls(&mut self) -> Vec<ScrollResult> {
++        std::mem::take(&mut self.scrollbar_scrolls)
++    }
++
++    /// 9space: a point of an input event in the WebView's reference frame (page pixels).
++    fn scrollbar_point(&self, point: WebViewPoint) -> Option<LayoutPoint> {
++        let device = point.as_device_point(self.device_pixels_per_page_pixel());
++        self.root_transform()
++            .inverse()?
++            .transform_point2d(LayoutPoint::new(device.x, device.y))
++    }
++
++    /// 9space: a press on a bar (a thumb drags, the track pages), the drag's moves and
++    /// its release; true if the event was the bars'.
++    fn scrollbar_input(&mut self, event: &InputEvent) -> bool {
++        match event {
++            InputEvent::MouseButton(e) if e.button == MouseButton::Primary => match e.action {
++                MouseButtonAction::Down => {
++                    let Some(point) = self.scrollbar_point(e.point) else {
++                        return false;
++                    };
++                    let placements = self.scrollbar_placements();
++                    let Some((index, on_thumb)) = scrollbars::hit(&placements, point) else {
++                        return false;
++                    };
++                    let Some((_, axis, p)) = placements.iter().find(|(i, _, _)| *i == index) else {
++                        return false;
++                    };
++                    let at = scrollbars::along(point - p.origin.to_vector(), *axis);
++                    if on_thumb {
++                        self.scrollbar_drag = Some(Drag {
++                            bar: index,
++                            start: at,
++                            start_offset: p.offset,
++                            scale: p.scale(),
++                        });
++                    } else {
++                        // a page towards the press
++                        let view = match axis {
++                            Axis::X => p.clip.width(),
++                            Axis::Y => p.clip.height(),
++                        };
++                        let thumb_start = scrollbars::along(p.thumb(*axis).min, *axis);
++                        let page = view * 0.9;
++                        let offset = if at < thumb_start { p.offset - page } else { p.offset + page };
++                        self.scrollbar_scroll_to(index, offset);
++                    }
++                    true
++                },
++                MouseButtonAction::Up => self.scrollbar_drag.take().is_some(),
++            },
++            InputEvent::MouseMove(e) => {
++                let Some(drag) = self.scrollbar_drag else {
++                    return false;
++                };
++                let Some(point) = self.scrollbar_point(e.point) else {
++                    return true;
++                };
++                let axis = match self.scrollbars.borrow().get(drag.bar) {
++                    Some(bar) => bar.axis,
++                    None => return true,
++                };
++                let placements = self.scrollbar_placements();
++                let Some((_, _, p)) = placements.iter().find(|(i, _, _)| *i == drag.bar) else {
++                    return true;
++                };
++                let at = scrollbars::along(point - p.origin.to_vector(), axis);
++                self.scrollbar_scroll_to(drag.bar, drag.start_offset + (at - drag.start) * drag.scale);
++                true
++            },
++            _ => false,
++        }
++    }
++
++    /// 9space: scrolls the node of bar `index` to `offset` along its axis, for the painter
++    /// (take_scrollbar_scrolls) and layout.
++    fn scrollbar_scroll_to(&mut self, index: usize, offset: f32) {
++        let Some(bar) = self.scrollbars.borrow().get(index).cloned() else {
++            return;
++        };
++        let Some(details) = self.pipelines.get_mut(&bar.pipeline_id) else {
++            return;
++        };
++        let Some(current) = details.scroll_tree.scroll_offset(bar.external_id) else {
++            return;
++        };
++        let wanted = match bar.axis {
++            Axis::X => LayoutVector2D::new(offset, current.y),
++            Axis::Y => LayoutVector2D::new(current.x, offset),
++        };
++        let Some(new_offset) = details.scroll_tree.set_scroll_offset_for_node_with_external_scroll_id(
++            bar.external_id,
++            wanted,
++            ScrollType::InputEvents,
++        ) else {
++            return;
++        };
++        self.scrollbar_scrolls.push(ScrollResult {
++            hit_test_result: PaintHitTestResult {
++                pipeline_id: bar.pipeline_id,
++                point_in_viewport: Default::default(),
++                external_scroll_id: bar.external_id,
++            },
++            external_scroll_id: bar.external_id,
++            offset: new_offset,
++        });
++        self.send_scroll_positions_to_layout_for_pipeline(bar.pipeline_id, bar.external_id);
++    }
++
+     /// Get the transform from page to device pixels of this [`WebViewRenderer`]
+     /// incorporating the device pixel ratio, page zoom, and pinch zoom.
+     pub(crate) fn root_transform(&self) -> LayoutTransform {

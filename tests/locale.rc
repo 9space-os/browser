@@ -1,0 +1,26 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/locale.rc [zone [lang]]: the browser's time zone and language (pages/locale.html),
+# one "locale NAME: VALUE" line each. zone: one of /adm/timezone's tables, made the
+# system's (/env/timezone), $TZ then from browser.rc's own lines for it (/tests/browser.rc);
+# lang: $LANG.
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+TZ=()
+if(! ~ $#1 0){
+	# the guest's /adm/timezone has only its local: the tree's tables (guest.sh)
+	bind $tests/timezone /adm/timezone
+	# rc writes its variables back to /env: the variable, the whole table one word
+	oifs=$ifs
+	ifs=''
+	timezone=`{cat /adm/timezone/$1}
+	ifs=$oifs
+	sed -n '/^fn iana/,/^}/p; /^if\(~ \$#TZ 0/,/^}$/p' $tests/browser.rc > /tmp/tz.rc
+	. /tmp/tz.rc
+}
+if(! ~ $#2 0) LANG=$2
+echo 'locale system: timezone' `{sed 1q /env/timezone} 'TZ' $TZ 'LANG' $LANG
+gpu
+SERVOSHOT_GPU=1
+$tests/servoshot file://$tests/pages/locale.html /tmp/l.png 400x300 1500 30 >[2=1] | grep -e 'locale ' -e panic

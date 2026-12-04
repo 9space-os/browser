@@ -30,6 +30,100 @@ if(! test -e /srv/$srv || ! mount -c /srv/$srv /mnt/web){
 	exit 'no webfs-rs'
 }
 rm /srv/$srv
+# The time zone: Servo's JavaScript (SpiderMonkey's ICU, with its own tz database) takes
+# it from $TZ, an IANA name; Plan 9 has none, only /env/timezone, a copy of one of
+# /adm/timezone's tables (rc/bin/inst/tzsetup copies it to /adm/timezone/local). The
+# table that is the same as /env/timezone gives the name. $TZ set already is kept.
+fn iana {
+	switch($1){
+	case Argentina;	echo America/Argentina/Buenos_Aires
+	case Asia_Bahrain;	echo Asia/Bahrain
+	case Asia_India;	echo Asia/Kolkata
+	case Asia_Jakarta;	echo Asia/Jakarta
+	case Asia_Jayapura;	echo Asia/Jayapura
+	case Asia_Makassar;	echo Asia/Makassar
+	case Asia_Pontianak;	echo Asia/Pontianak
+	case Australia_ACT Australia_NSW;	echo Australia/Sydney
+	case Australia_Broken-Hill Australia_Sturt Australia_Yancowinna;	echo Australia/Broken_Hill
+	case Australia_LHI;	echo Australia/Lord_Howe
+	case Australia_North;	echo Australia/Darwin
+	case Australia_Queensland;	echo Australia/Brisbane
+	case Australia_South;	echo Australia/Adelaide
+	case Australia_Tasmania;	echo Australia/Hobart
+	case Australia_Victoria;	echo Australia/Melbourne
+	case Australia_West;	echo Australia/Perth
+	case Brazil_Acre;	echo America/Rio_Branco
+	case Brazil_DeNoronha;	echo America/Noronha
+	case Brazil_East;	echo America/Sao_Paulo
+	case Brazil_West;	echo America/Manaus
+	case Canada_Atlantic;	echo America/Halifax
+	case Canada_Central;	echo America/Winnipeg
+	case Canada_Eastern;	echo America/Toronto
+	case Canada_East-Saskatchewan;	echo America/Regina
+	case Canada_Mountain;	echo America/Edmonton
+	case Canada_Newfoundland;	echo America/St_Johns
+	case Canada_Pacific;	echo America/Vancouver
+	case Canada_Yukon;	echo America/Whitehorse
+	case CET EET WET;	echo $1
+	case Chile_Continental;	echo America/Santiago
+	case Chile_EasterIsland;	echo Pacific/Easter
+	case Cuba;	echo America/Havana
+	case Egypt;	echo Africa/Cairo
+	case GB-Eire;	echo Europe/London
+	case GMT;	echo UTC
+	case Hongkong;	echo Asia/Hong_Kong
+	case HST US_Hawaii;	echo Pacific/Honolulu
+	case Iceland;	echo Atlantic/Reykjavik
+	case Iran;	echo Asia/Tehran
+	case Israel;	echo Asia/Jerusalem
+	case Jamaica;	echo America/Jamaica
+	case Japan;	echo Asia/Tokyo
+	case Libya;	echo Africa/Tripoli
+	case Mexico_BajaNorte;	echo America/Tijuana
+	case Mexico_BajaSur;	echo America/Mazatlan
+	case Mexico_General;	echo America/Mexico_City
+	case Navajo US_Mountain;	echo America/Denver
+	case NZ;	echo Pacific/Auckland
+	case NZ_CHAT;	echo Pacific/Chatham
+	case Poland;	echo Europe/Warsaw
+	case PRC;	echo Asia/Shanghai
+	case ROC;	echo Asia/Taipei
+	case ROK;	echo Asia/Seoul
+	case Singapore;	echo Asia/Singapore
+	case Turkey;	echo Europe/Istanbul
+	case Uruguay;	echo America/Montevideo
+	case US_Alaska US_Yukon;	echo America/Anchorage
+	case US_Arizona;	echo America/Phoenix
+	case US_Central;	echo America/Chicago
+	case US_Eastern;	echo America/New_York
+	case US_East-Indiana;	echo America/Indiana/Indianapolis
+	case US_Michigan;	echo America/Detroit
+	case US_Pacific;	echo America/Los_Angeles
+	case W-SU;	echo Europe/Moscow
+	}
+}
+if(~ $#TZ 0 || ~ $TZ ''){
+	# each table read whole as one word ($ifs empty), as rc has $timezone from /env
+	# (compared in rc, not with cmp: /env/timezone written back by an rc ends in a NUL)
+	TZ=()
+	zone=()
+	oifs=$ifs
+	ifs=''
+	for(z in /adm/timezone/*){
+		if(~ $#zone 0 && ! ~ $z */README */local){
+			t=`{cat $z}
+			if(~ $t $timezone)
+				zone=$z
+		}
+	}
+	ifs=$oifs
+	if(! ~ $#zone 0)
+		TZ=`{iana `{basename $zone}}
+}
+# The language (navigator.language, Accept-Language, JavaScript's Intl) is $LANG's
+# (or $LANGUAGE's, $LC_ALL's, $LC_MESSAGES's), as for APE programs: LANG=de_DE in
+# $home/lib/profile; none: en-US.
+
 # servoshell's settings in $home/lib/servo; a home it cannot write (the live CD's) gets
 # /tmp/servo, for this session only (servoshell stops when it cannot make its directory)
 cfg=()

@@ -892,3 +892,18 @@ that the dynamic properties move at every scroll; a thumb drags, the track pages
 guest picture (servoshot); dragging to be tried by hand.
 Open with Element: no service workers (its authenticated media), the newest messages not at
 the bottom on opening (the read marker; left as it is for now).
+
+### Time zone and language (2026-12-04)
+JavaScript's dates were UTC and navigator.language en-US whatever the system had.
+- Time zone: SpiderMonkey's ICU has its own tz database and takes the zone from `$TZ`
+  (an IANA name). Plan 9 has no name, only the table in `$timezone`: browser.rc finds the
+  table of /adm/timezone that is the same (compared in rc with `$ifs` empty, not with cmp:
+  an /env/timezone that an rc wrote back ends in a NUL) and maps its 9front name to an
+  IANA name. A `$TZ` set already is kept. Servo's own dates (jiff: document.lastModified,
+  directory listings) stay UTC (no tz database for jiff on plan9).
+- Language: sys-locale (navigator.language, Accept-Language) knew nothing on plan9 (not
+  `unix` for rustc): toolchain/rust crate patch 8bd6ba3 reads LANGUAGE/LC_ALL/LC_MESSAGES/
+  LANG as on UNIX; ICU (Intl's default locale) reads LANG by itself. servo 0033: the lock.
+- tests/locale.rc ZONE [LANG] (guest.sh brings the tree's /adm/timezone as
+  /tests/timezone): CET + de_DE.UTF-8 → 14:00 MESZ, "Mitteleuropäische Sommerzeit",
+  de-DE, 1.234.567,891; US_Pacific → America/Los_Angeles, PDT; GMT → UTC.

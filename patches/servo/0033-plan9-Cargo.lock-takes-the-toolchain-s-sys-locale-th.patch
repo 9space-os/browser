@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 4 Dec 2026 13:23:24 +0100
+Subject: [PATCH] plan9: Cargo.lock takes the toolchain's sys-locale (the
+ locale from the environment)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 3f783febcf999746dafc1c51f9bc9f973894365e..50b54de2548f4743efe1a47eab6db18907322064 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -10634,8 +10634,6 @@ dependencies = [
+ [[package]]
+ name = "sys-locale"
+ version = "0.3.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+ dependencies = [
+  "libc",
+ ]

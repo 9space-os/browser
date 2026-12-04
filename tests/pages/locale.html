@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><body><script>
+function f(n, v){ try { v = v(); } catch(e) { v = 'throws ' + e; } console.log('locale ' + n + ': ' + v); }
+var d = new Date(Date.UTC(2026, 6, 1, 12, 0, 0));
+f('offset july', () => d.getTimezoneOffset());
+f('offset jan', () => new Date(Date.UTC(2026, 0, 1, 12)).getTimezoneOffset());
+f('toString', () => d.toString());
+f('toLocaleString', () => d.toLocaleString());
+f('Intl tz', () => Intl.DateTimeFormat().resolvedOptions().timeZone);
+f('Intl locale', () => Intl.DateTimeFormat().resolvedOptions().locale);
+f('Intl de', () => new Intl.DateTimeFormat('de-DE', {timeZone: 'Europe/Berlin', dateStyle: 'full', timeStyle: 'long'}).format(d));
+f('navigator.language', () => navigator.language);
+f('navigator.languages', () => JSON.stringify(navigator.languages));
+f('number', () => (1234567.891).toLocaleString());
+</script></body></html>

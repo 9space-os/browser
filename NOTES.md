@@ -875,3 +875,7 @@ IndexedDB indexes: patch 0029 (servo commit below) is upstream PR #50391 (not me
 it applied to the 2026-11-29 nightly with three use lists merged by hand. tests/idb.rc 10/10.
 Drop the patch when a nightly brings the PR (moving to a newer nightly alone would not: the PR
 is open).
+IndexedDB on by default (patch 0031); with it, realweb rep5 plus github keen-code 31/31, but
+the IndexedDB manager panicked at the end of tagesschau.de's runs (Disconnected: a database
+deleted after the client storage thread had gone); patch 0030 answers an error instead (5/5
+tagesschau, no panic).

@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 4 Dec 2026 07:59:23 +0100
+Subject: [PATCH] config: IndexedDB on by default for 9space (app.element.io
+ needs it)
+
+With the index data of the previous patches its stores and indexes work
+(browser tests/idb.rc 10/10); realweb rep5 plus github keen-code 31/31
+with it on.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/config/prefs.rs | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/components/config/prefs.rs b/components/config/prefs.rs
+index e11763cedb5829ee3c22d7bc276fc66bd6450640..10a7076647be0f1fd47a2e2eae27964432f243e9 100644
+--- a/components/config/prefs.rs
++++ b/components/config/prefs.rs
+@@ -477,7 +477,10 @@ impl Preferences {
+             dom_geolocation_test_longitude: -12.3111,
+             dom_geolocation_test_speed: 0.0,
+             dom_wakelock_enabled: false,
+-            dom_indexeddb_enabled: false,
++            // 9space: on (upstream: experimental): app.element.io and the Matrix SDK's stores
++            // need it; with the index data of patch 0029 its stores and indexes work
++            // (browser tests/idb.rc)
++            dom_indexeddb_enabled: true,
+             // 9space: on by default (upstream: experimental). Without it scripts that
+             // use it (github.com, tagesschau.de, ...) stop at a ReferenceError
+             // ("IntersectionObserver is not defined") and the page stays half built.

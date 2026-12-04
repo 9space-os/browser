@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 4 Dec 2026 07:59:22 +0100
+Subject: [PATCH] storage: a request to a client storage thread that is gone
+ answers an error, not a panic
+
+The IndexedDB manager deleting a database while the program ends
+(tagesschau.de deletes one; servoshot exits after the page) panicked on
+send(...).unwrap(): Disconnected. ObtainBottleMap, CreateDatabase and
+DeleteDatabase now answer Err to their caller instead.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/shared/storage/client_storage.rs | 24 ++++++++++++++++++---
+ 1 file changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/components/shared/storage/client_storage.rs b/components/shared/storage/client_storage.rs
+index dec44d4c8e938f94a367a411eb2abb48497f4992..7ff327a6259249eea468b5a3189b217e406cddcc 100644
+--- a/components/shared/storage/client_storage.rs
++++ b/components/shared/storage/client_storage.rs
+@@ -31,6 +31,7 @@ impl ClientStorageThreadHandle {
+         origin: ImmutableOrigin,
+     ) -> GenericReceiver<Result<StorageProxyMap, String>> {
+         let (sender, receiver) = generic_channel::channel().unwrap();
++        let reply = sender.clone();
+         let message = ClientStorageThreadMessage::ObtainBottleMap {
+             storage_type,
+             webview,
+@@ -38,7 +39,12 @@ impl ClientStorageThreadHandle {
+             origin,
+             sender,
+         };
+-        self.sender.send(message).unwrap();
++        // 9space: the client storage thread may be gone (the program ending: the
++        // IndexedDB manager deleting a database then panicked on Disconnected): the
++        // caller gets an error instead
++        if self.sender.send(message).is_err() {
++            let _ = reply.send(Err("client storage thread gone".to_owned()));
++        }
+         receiver
+     }
+ 
+@@ -48,12 +54,18 @@ impl ClientStorageThreadHandle {
+         name: String,
+     ) -> GenericReceiver<Result<(PathBuf, bool), String>> {
+         let (sender, receiver) = generic_channel::channel().unwrap();
++        let reply = sender.clone();
+         let message = ClientStorageThreadMessage::CreateDatabase {
+             bottle_id,
+             name,
+             sender,
+         };
+-        self.sender.send(message).unwrap();
++        // 9space: the client storage thread may be gone (the program ending: the
++        // IndexedDB manager deleting a database then panicked on Disconnected): the
++        // caller gets an error instead
++        if self.sender.send(message).is_err() {
++            let _ = reply.send(Err("client storage thread gone".to_owned()));
++        }
+         receiver
+     }
+ 
+@@ -63,12 +75,18 @@ impl ClientStorageThreadHandle {
+         name: String,
+     ) -> GenericReceiver<Result<(), String>> {
+         let (sender, receiver) = generic_channel::channel().unwrap();
++        let reply = sender.clone();
+         let message = ClientStorageThreadMessage::DeleteDatabase {
+             bottle_id,
+             name,
+             sender,
+         };
+-        self.sender.send(message).unwrap();
++        // 9space: the client storage thread may be gone (the program ending: the
++        // IndexedDB manager deleting a database then panicked on Disconnected): the
++        // caller gets an error instead
++        if self.sender.send(message).is_err() {
++            let _ = reply.send(Err("client storage thread gone".to_owned()));
++        }
+         receiver
+     }
+ 

@@ -59,6 +59,10 @@ goes into webfs(4) itself when webfs-rs becomes the tree's webfs.
 - ctl `redirect off`: the client follows redirects itself.
 - ctl `cookies off`: no cookie jar for this client; `Set-Cookie` stays in the headers.
 - `N/status` (`200 OK`) and `N/headers` (the response's headers as they came).
+- `timeout` (and `-T`, default 10000 ms) limits the connection, its connect and TLS
+  handshake, not the wait for the answer: a long poll (Matrix's `/sync`, 30 s) or a slow
+  server may answer late, as in a browser. webfs(4) also limits a GET's wait for its
+  answer, which cut app.element.io's sync at 10 s ("CORS check failed" in its console).
 
 ## Building
 

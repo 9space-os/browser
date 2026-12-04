@@ -18,6 +18,8 @@
 // - ctl "cookies off": no cookie jar for this client; Set-Cookie stays in the
 //   headers (the caller keeps its own)
 // - N/status ("200 OK") and N/headers (the response's headers as they came)
+// - timeout (-T) limits the connection (connect, TLS), not the wait for the answer
+//   (a long poll answers late): mkclients
 //
 // usage: webfs-rs [-dD] [-A useragent] [-T timeout] [-m mtpt] [-s service]
 //   mounted on mtpt (default /mnt/web), and posted as /srv/service with -s; -s alone
@@ -541,7 +543,10 @@ impl Fs {
     fn rootctl(&mut self, cmd: &str, arg: &str) -> Result<(), String> {
         match cmd {
             "useragent" => self.agent = arg.into(),
-            "timeout" => self.timeout = arg.parse().unwrap_or(0),
+            "timeout" => {
+                self.timeout = arg.parse().unwrap_or(0);
+                self.http = mkclients(self.timeout);
+            },
             "flushauth" | "preauth" => return Err("not in this prototype".into()),
             _ => return Err("bad ctl message".into()),
         }
@@ -591,7 +596,6 @@ impl Fs {
     /// the client's request, begun: GET (or its request), POST with the body from post
     fn start(&mut self, c: usize, post: Option<mpsc::Receiver<Bytes>>) -> Result<Arc<Conn>, String> {
         let agent = self.agent.clone();
-        let timeout = self.timeout;
         let debug = self.debug;
         let cl = self.clm(c).ok_or("no client")?;
         let u = cl.url.take().ok_or("no url set")?;
@@ -637,15 +641,9 @@ impl Fs {
             if debug {
                 eprintln!("webfs: {} {u} +{:.3}", method, ts());
             }
-            let send = rq.send();
-            let r = if timeout > 0 {
-                match tokio::time::timeout(Duration::from_millis(timeout), send).await {
-                    Ok(r) => r.map_err(|e| errstr(&e)),
-                    Err(_) => Err("timeout".to_string()),
-                }
-            } else {
-                send.await.map_err(|e| errstr(&e))
-            };
+            // no limit on the wait for the answer: the timeout is the connection's
+            // (mkclients): a long poll (Matrix's /sync, 30 s) or a slow server answers late
+            let r = rq.send().await.map_err(|e| errstr(&e));
             let resp = match r {
                 Ok(r) => r,
                 Err(e) => {
@@ -1008,6 +1006,23 @@ fn usage() -> ! {
     std::process::exit(1);
 }
 
+/// The four HTTP clients (by redirect and cookies). timeout (ms, 0: none) limits the
+/// connection, its TCP connect and TLS handshake, not the request: a browser's request may
+/// wait long for its answer (a long poll), as in a browser; 9front's webfs(4) also limits the
+/// wait for a GET's answer, which cut Matrix's /sync (app.element.io) at 10 s.
+fn mkclients(timeout: u64) -> [reqwest::Client; 4] {
+    let mk = |redir: bool, jar: bool| {
+        let b = reqwest::Client::builder();
+        let b = if jar { b.cookie_provider(Arc::new(Webcookies)) } else { b };
+        let b = if timeout > 0 { b.connect_timeout(Duration::from_millis(timeout)) } else { b };
+        b.redirect(if redir { reqwest::redirect::Policy::limited(10) } else { reqwest::redirect::Policy::none() })
+            .use_rustls_tls()
+            .build()
+            .expect("webfs-rs: http client")
+    };
+    [mk(false, false), mk(false, true), mk(true, false), mk(true, true)]
+}
+
 fn main() {
     let _ = ts(); // -d's clock starts here
     let mut agent = "Mozilla/5.0 (compatible; hjdicks)".to_string();
@@ -1072,14 +1087,6 @@ fn main() {
     let input = Fd::open(&format!("#d/{}", ours.0), sys::OREAD).expect("webfs-rs: our end");
     let out = Out(Arc::new(Mutex::new(ours)));
 
-    let mk = |redir: bool, jar: bool| {
-        let b = reqwest::Client::builder();
-        let b = if jar { b.cookie_provider(Arc::new(Webcookies)) } else { b };
-        b.redirect(if redir { reqwest::redirect::Policy::limited(10) } else { reqwest::redirect::Policy::none() })
-            .use_rustls_tls()
-            .build()
-            .expect("webfs-rs: http client")
-    };
     let fs = Fs {
         out,
         uid: uid.trim().to_string(),
@@ -1087,7 +1094,7 @@ fn main() {
         timeout,
         debug,
         debug9p,
-        http: rt.block_on(async { [mk(false, false), mk(false, true), mk(true, false), mk(true, true)] }),
+        http: rt.block_on(async { mkclients(timeout) }),
         clients: Vec::new(),
         fids: HashMap::new(),
         msize: MSIZE,

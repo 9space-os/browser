@@ -1009,3 +1009,22 @@ kernel (CACHE/browser/runs/wal-20261209): mdn's localStorage goes to webstorage.
 against 0.17 s of 8021b7f5 (each start makes two new registries in a new temporary
 directory: 17 page writes each). The guest's "disk" is the root's ufs over 9P through
 QEMU's slirp, 7-13 ms a write: realweb's times there measure it, not a disk.
+
+A/B (tests/ab.sh, realweb, 3 rounds, seconds per page, runs > 1; CACHE/browser/runs/
+ab-20261209.txt before, ab-20261209-wal.txt after; old = 8021b7f5, the nightly of 11-29):
+
+| page | 8021b7f5 | f7dc88e4 (nightly 12-08, journal) | 8339bdb8 (WAL, kernel eaa417589) |
+|---|---|---|---|
+| wp-hauptseite | 1.62 / 1.68 | 3.98 | 1.91 |
+| wp-plan9 | 1.20 / 0.90 | 3.63 | 2.82 |
+| tagesschau | 2.48 / 3.45 | 6.36 | 4.01 |
+| heise | 2.64 / 2.39 | 3.37 | 3.09 |
+| github | 3.10 / 2.96 | 7.03 | 5.10 |
+| mdn | 1.25 / 1.17 | 14.88 | 4.11 |
+| all (mean) | 2.05 / 2.09 | 6.54 | 3.51 |
+
+(the old column: its two runs.) WAL takes the nightly from 3.2x to 1.7x the old one; mdn's
+localStorage no longer dominates. What is left: each start's two new registries in a new
+temporary directory (about 1 s, tests/loadtime.rc) and the storage's other writes; next
+step a DataDirectory that outlives the run, or one on ramfs (/tmp in the guest is the
+root's ufs over 9P).

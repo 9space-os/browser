@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
-Date: Mon, 16 Nov 2026 23:19:11 +0100
+Date: Mon, 7 Dec 2026 14:19:11 +0100
 Subject: [PATCH] plan9 study: local fonts read into memory, not mapped
  (memmap2's stub on plan9 always failed: no text)
 
@@ -12,7 +12,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 35 insertions(+), 6 deletions(-)
 
 diff --git a/components/fonts/platform/freetype/font.rs b/components/fonts/platform/freetype/font.rs
-index 5900b80b68dbcb26b5669dc4be00ad6c529ba3f9..f714629ba9c5d97006a374e51b7956ddead8e87e 100644
+index 35b4f53dcd8a9ee4c664a0e0114e9a035c916399..eab3cb96c42b9fa9c5539fddcc91dedc2d96ce02 100644
 --- a/components/fonts/platform/freetype/font.rs
 +++ b/components/fonts/platform/freetype/font.rs
 @@ -2,6 +2,7 @@
@@ -31,7 +31,7 @@ index 5900b80b68dbcb26b5669dc4be00ad6c529ba3f9..f714629ba9c5d97006a374e51b7956dd
  use memmap2::Mmap;
  use parking_lot::ReentrantMutex;
  use read_fonts::TableProvider;
-@@ -97,19 +99,29 @@ impl PlatformFontMethods for PlatformFont {
+@@ -95,19 +97,29 @@ impl PlatformFontMethods for PlatformFont {
      ) -> Result<PlatformFont, &'static str> {
          let library = FreeTypeLibraryHandle::get().lock();
  
@@ -66,8 +66,8 @@ index 5900b80b68dbcb26b5669dc4be00ad6c529ba3f9..f714629ba9c5d97006a374e51b7956dd
  
          let (requested_face_size, actual_face_size) = match requested_size {
              Some(requested_size) => (requested_size, face.set_size(requested_size)?),
-@@ -123,7 +135,7 @@ impl PlatformFontMethods for PlatformFont {
-             variations: vec![],
+@@ -120,7 +132,7 @@ impl PlatformFontMethods for PlatformFont {
+             actual_face_size,
              synthetic_bold: false,
              data_and_index: FontDataAndIndex {
 -                data: FontData::MemoryMapped(memory_mapped_font_data),
@@ -76,10 +76,10 @@ index 5900b80b68dbcb26b5669dc4be00ad6c529ba3f9..f714629ba9c5d97006a374e51b7956dd
              },
          })
 diff --git a/components/fonts/platform/freetype/freetype_face.rs b/components/fonts/platform/freetype/freetype_face.rs
-index 012add8471d51d0690cd985aad8db6afcc93b9c3..7d113207ec33b8d7f7420aecfba33c55ff1bff95 100644
+index 0e1bd4047cadd7968d28ac5422dfd7f751cead15..8a52b573f4c735211ee321e51312e78b480d758a 100644
 --- a/components/fonts/platform/freetype/freetype_face.rs
 +++ b/components/fonts/platform/freetype/freetype_face.rs
-@@ -60,8 +60,11 @@ pub(crate) struct FreeTypeFace {
+@@ -62,8 +62,11 @@ pub(crate) struct FreeTypeFace {
  }
  
  pub(crate) enum FontBackingStore {

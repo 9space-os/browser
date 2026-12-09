@@ -10,10 +10,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 5 insertions(+), 5 deletions(-)
 
 diff --git a/components/fonts/font.rs b/components/fonts/font.rs
-index 531437f72fdeab260c81f9f02c68f2eb5b4f8b41..2e32f6af41cb9f0354bd85ad604dc4bf36b14038 100644
+index d9de8ba07de3eea0867f1754138ee11d1a75338a..7cde8e9bc84cadb778474faa899ad553776db59a 100644
 --- a/components/fonts/font.rs
 +++ b/components/fonts/font.rs
-@@ -1078,7 +1078,7 @@ pub struct FontBaseline {
+@@ -1309,7 +1309,7 @@ pub struct FontBaseline {
  /// let mapped_weight = apply_font_config_to_style_mapping(&mapping, weight as f64);
  /// ```
  #[cfg(all(

@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <html><body><script>
 // tests/idb.rc: IndexedDB (dom_indexeddb_enabled): stores with a simple and a compound key path,
-// add, get, an index; one "idb ok NAME" or "idb FAIL NAME: got, want" a check, then "idb done"
+// add, get, an index, deleteDatabase; one "idb ok NAME" or "idb FAIL NAME: got, want" a check, then "idb done"
 var nfail = 0;
 function check(n, got, want){ if(String(got) == String(want)) console.log('idb ok ' + n); else { nfail++; console.log('idb FAIL ' + n + ': ' + got + ', want ' + want); } }
 function done(){ console.log('idb done ' + nfail + ' failed'); document.title = 'done'; }
-var req = indexedDB.open('t' + Date.now());
+var dbname = 't' + Date.now();
+var req = indexedDB.open(dbname);
 req.onerror = () => { check('open', 'error ' + (req.error && req.error.name), 'success'); done(); };
 req.onupgradeneeded = () => {
   var db = req.result;
@@ -33,7 +34,18 @@ req.onsuccess = () => {
     ix.getAllKeys().onsuccess = (e) => check('index getAllKeys', e.target.result.map(k => k.join('/')).join(' '), 'a/0 a/1');
     ix.openCursor(null, 'prev').onsuccess = (e) => { var c = e.target.result; if(c && !this.seen){ this.seen = 1; check('index cursor prev', c.value.v, 'a1'); } };
   } catch(e) { check('index methods', 'throws ' + e.name, 'ok'); }
-  t.oncomplete = done;
+  // then delete it again, and a database that was never made: both succeed (spec)
+  t.oncomplete = () => {
+    db.close();
+    var d = indexedDB.deleteDatabase(dbname);
+    d.onsuccess = () => {
+      check('delete a database', 'success', 'success');
+      var n = indexedDB.deleteDatabase('never-made-' + Date.now());
+      n.onsuccess = () => { check('delete a database that is not there', 'success', 'success'); done(); };
+      n.onerror = () => { check('delete a database that is not there', 'error ' + (n.error && n.error.name), 'success'); done(); };
+    };
+    d.onerror = () => { check('delete a database', 'error ' + (d.error && d.error.name), 'success'); done(); };
+  };
   t.onerror = () => { check('transaction', 'error', 'complete'); done(); };
 };
 </script></body></html>

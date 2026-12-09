@@ -907,3 +907,58 @@ JavaScript's dates were UTC and navigator.language en-US whatever the system had
 - tests/locale.rc ZONE [LANG] (guest.sh brings the tree's /adm/timezone as
   /tests/timezone): CET + de_DE.UTF-8 → 14:00 MESZ, "Mitteleuropäische Sommerzeit",
   de-DE, 1.234.567,891; US_Pacific → America/Los_Angeles, PDT; GMT → UTC.
+
+## 2026-12-09: the nightly of 2026-12-08
+
+### The pin
+
+- Nightly 2026-12-08 (servo/servo-nightly-builds: "Nightly build based on
+  servo/servo@98196ad7b5e9643be0f9f51ac2921b8e4170096c"), committed 2026-12-08T20:48:15Z;
+  the user: today's nightly. `rust-toolchain.toml` still 1.99.1; mozjs unchanged.
+- stylo d363b07804a7a35a3daa0674d24447cbc1cd8ed4 (2026-12-08, 0.25.0); was f1e7c6bb.
+- sha256: servo dd1f02c1ab53df6eed3c737ea42f7754a67d06dad1f44afa972ba6d14e9cc533, stylo
+  cdd4cffb5a0e112bd2bce58fc2c49ae1ee0d9c407f22e5070d948088b12b7618.
+- On the way a move to the nightly of 2026-12-06 (c5aa89a4) was made, tested and not
+  committed; this move started from its series. Done by REBASE.md (new: the procedure),
+  which the move corrected in eight places (nightly list, .rej files hidden by Servo's
+  .gitignore, localized git messages, prepare.sh diff and stale crates/, lockdiff.py).
+
+### Rebase decisions
+
+- Gone: 0028 of 2026-12-04 (a compound key path evaluates to an Array): upstream's
+  evaluate_key_path_on_value makes the Array itself (NewArrayObject1).
+- Kept: the IndexedDB index patch (0030), upstream PR #50391: upstream's IDBIndex.webidl
+  still has get/getKey/getAll/getAllKeys/count commented out.
+- By hand: 0002, 0007, 0009, 0011, 0015 (prefs.rs' default_config_directory per target)
+  on 2026-12-06; on 2026-12-08 0015 (upstream dropped `headers` from servoshell's
+  desktop dependencies) and 0021 (std::env written in full).
+- New, 0031: the web storage thread saved its origins only after it had answered Exit
+  (WebStorageEnvironment's Drop); Servo then removed the temporary storage directory
+  under the save: "localstorage save error ... disk I/O error" at the end of each
+  servoshot run, since upstream keeps storage on disk always (a temporary DataDirectory
+  when none is given). Now the environments are dropped before the answer. Upstream's
+  bug, older than these nightlies.
+- The lock (0032, last): upstream's with filetime 0.2.30->0.2.29, getrandom
+  0.4.1->0.4.3, libloading 0.9.1->0.9.0, mio 1.2.5->1.2.1 (mio's advisories are fixed
+  >= 0.8.11); upstream moved to wgpu-core/-hal 31.0.1, which the toolchain patches. The
+  first 2026-12-06 attempt's lock also had accesskit and ahash moved without need: made
+  anew by REBASE.md step 6; lockcheck.py now names only semver-compatible pairs and the
+  pin command, lockdiff.py shows the lock against upstream's.
+- tests/idb.rc waits for the page's last line (SERVOSHOT_DONE), not Complete + 2 s (a
+  cold first servoshot gave 1/10); pages/idb.html deletes databases too (11 checks).
+
+### Built and tested (2026-12-09)
+
+- servoshot 89d609bcdf25d41b0632a6cf9ef81f1a, servoshell 26bc988f17aa788edf9d86e82eb2bac0,
+  webfs-rs df6e9b3d23f626556009f0ba38e5e41f.
+- Guest (CACHE/browser/runs/up-20261208): idb 11 ok, wasm 0 failed, locale 14:00 MESZ
+  de-DE, features as before, webfskind 4/4, clipfallback 3/3, input 6/6, realweb 30/30
+  Complete, no panic/watchdog/dump. "Failed to delete database" on Firebase sites (in the
+  old nightly's build too; plain deletes pass): open.
+- **Open: the nightly loads about 4x slower.** tests/ab.sh against 8021b7f5 (nightly
+  2026-11-29), CACHE/browser/runs/ab-20261209-1129, rounds 2-3, mean s, new / old:
+  wp-hauptseite 3.73 / 1.18, wp-plan9 3.95 / 1.15, tagesschau 7.02 / 2.77, heise 5.03 /
+  1.85, github 6.68 / 2.58, mdn 14.83 / 1.05; all 6.87 / 1.76 (180/180 Complete). The
+  2026-12-06 build: 6.54 / 2.05 (ab-20261209-0920). So it came between 2026-11-29 and
+  2026-12-06. HeadParsed is 1-2 s later already (same webfs-rs, Servo's start no slower);
+  mdn makes fewer requests (75 / 99). The user takes the nightly; a profile run is next.

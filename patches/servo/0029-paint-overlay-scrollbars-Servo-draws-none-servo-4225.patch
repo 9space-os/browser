@@ -38,7 +38,7 @@ index 80698f4fdffa5a3e7606adc4df2c4d833928dc4b..cfe5a516da561a952fb1457bc89cdbb8
  
  /// Data used to initialize the `Paint` subsystem.
 diff --git a/components/paint/painter.rs b/components/paint/painter.rs
-index 4a4ba11416da9d4bc7405817a45f54de5cd25715..a18fd4af8aa6d0d107cd53ff4241ce45e188b6e1 100644
+index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7d01f4c2e 100644
 --- a/components/paint/painter.rs
 +++ b/components/paint/painter.rs
 @@ -53,7 +53,7 @@ use webrender_api::{
@@ -498,7 +498,7 @@ index 0000000000000000000000000000000000000000..f017fcd6623c7073b5cf160c917f6b41
 +    }
 +}
 diff --git a/components/paint/webview_renderer.rs b/components/paint/webview_renderer.rs
-index dec67be851a695f6a4a52c6f528905006836f223..caf59eedb5e14327499b0c52d6d6fcff2d8d3974 100644
+index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba9e181027 100644
 --- a/components/paint/webview_renderer.rs
 +++ b/components/paint/webview_renderer.rs
 @@ -2,13 +2,14 @@

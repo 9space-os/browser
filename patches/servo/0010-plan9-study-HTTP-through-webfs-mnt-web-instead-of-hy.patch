@@ -22,10 +22,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 components/net/webfs.rs
 
 diff --git a/components/fonts/platform/freetype/font.rs b/components/fonts/platform/freetype/font.rs
-index f714629ba9c5d97006a374e51b7956ddead8e87e..3c9766db058e7a337ad3a4f1e7605f44f1023ab6 100644
+index eab3cb96c42b9fa9c5539fddcc91dedc2d96ce02..455d5f55bb7e414745a7a2daa6074070a4ee468e 100644
 --- a/components/fonts/platform/freetype/font.rs
 +++ b/components/fonts/platform/freetype/font.rs
-@@ -114,10 +114,21 @@ impl PlatformFontMethods for PlatformFont {
+@@ -112,10 +112,21 @@ impl PlatformFontMethods for PlatformFont {
          // 9space (Plan 9): no file mappings (memmap2 has only its stub there, which
          // always fails: the fonts were silently missing); the file read into memory
          #[cfg(target_os = "plan9")]
@@ -158,10 +158,10 @@ index 23669ba2c0c85b3fbd40107b69a08bab94ed636d..b90362c87e9cd6d3087153088fafc581
              body,
              is_secure_scheme,
 diff --git a/components/net/http_loader.rs b/components/net/http_loader.rs
-index cd37583373b575aae5ad2566cdc9c6743a427388..51e16944a3ba06898ab5c38a9b572c03102d72aa 100644
+index f35fc8df6e9ddeb0361501762bf98bb143c9e019..daa407004524b3c08bdb87cc4e17f57ce43341f7 100644
 --- a/components/net/http_loader.rs
 +++ b/components/net/http_loader.rs
-@@ -678,8 +678,26 @@ async fn obtain_response(
+@@ -687,8 +687,26 @@ async fn obtain_response(
          .timing_info
          .set_attribute(ResourceAttribute::RequestStart);
  
@@ -189,7 +189,7 @@ index cd37583373b575aae5ad2566cdc9c6743a427388..51e16944a3ba06898ab5c38a9b572c03
          .and_then(move |res| {
              // TODO(#21271) response_start: immediately after receiving first byte of response
              #[cfg(feature = "devtools")]
-@@ -724,19 +742,12 @@ async fn obtain_response(
+@@ -733,19 +751,12 @@ async fn obtain_response(
              };
  
              future::ready(Ok((

@@ -11,10 +11,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 49 insertions(+), 22 deletions(-)
 
 diff --git a/components/net/http_loader.rs b/components/net/http_loader.rs
-index 51e16944a3ba06898ab5c38a9b572c03102d72aa..c4f9422e545a16ca2adc360aa6fd5aa1b26b0f5a 100644
+index daa407004524b3c08bdb87cc4e17f57ce43341f7..71196ac92fe164b811c36b5ce927a6d8398e3add 100644
 --- a/components/net/http_loader.rs
 +++ b/components/net/http_loader.rs
-@@ -680,21 +680,36 @@ async fn obtain_response(
+@@ -689,21 +689,36 @@ async fn obtain_response(
  
      // 9space (plan9): the request goes to webfs (/mnt/web), the system's one HTTP client;
      // Servo keeps everything above it (fetch, CORS, cache, cookies, redirects)

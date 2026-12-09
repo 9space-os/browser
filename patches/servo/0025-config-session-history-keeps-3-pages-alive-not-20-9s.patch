@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/components/config/prefs.rs b/components/config/prefs.rs
-index 6e2bbb9da8620d4ccbda49190dcb61fa4b37ebad..e11763cedb5829ee3c22d7bc276fc66bd6450640 100644
+index f22619672a473721988155922ed7d0cd132d11fe..dac401ada0ebe92d524f2fd5d634e6a94c4f5328 100644
 --- a/components/config/prefs.rs
 +++ b/components/config/prefs.rs
-@@ -620,7 +620,12 @@ impl Preferences {
+@@ -644,7 +644,12 @@ impl Preferences {
              network_use_webpki_roots: false,
              network_max_content_length: 5 * 1024 * 1024,
              perf_thread_boost_enabled: true,

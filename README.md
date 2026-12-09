@@ -80,7 +80,7 @@ Work on the branches `plan9` of `servo/`, `mozjs/` (commits) or in `crates/` (st
 `./prepare.sh diff` writes `patches/`; `./prepare.sh` makes everything from `patches/`
 again (`-f` when a branch has commits the patches have not).
 
-Moving to a newer Servo nightly is a deliberate step (`NOTES.md`): the nightly's commit
+Moving to a newer Servo nightly is a deliberate step (`REBASE.md`, step by step): the nightly's commit
 from servo/servo-nightly-builds, mozjs and stylo from its `Cargo.lock`, new archives in
 `distfiles.list`, the series rebased patch by patch, each decision in `NOTES.md`, and the
 results must not get worse than the last measurements.

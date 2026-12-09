@@ -12,10 +12,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 16 insertions(+), 14 deletions(-)
 
 diff --git a/components/constellation/Cargo.toml b/components/constellation/Cargo.toml
-index 4b6c5eae74a585254a06ae379327f00ab6c63474..ea41581f4786944936c0634888aa6073c0478489 100644
+index 9a935c35fa0485cb1ceee202374a0721a8bdd165..77ce4a8af7ab67078bb3094f08632bf5899638ff 100644
 --- a/components/constellation/Cargo.toml
 +++ b/components/constellation/Cargo.toml
-@@ -68,7 +68,8 @@ webgpu = { workspace = true, optional = true }
+@@ -67,7 +67,8 @@ webgpu = { workspace = true, optional = true }
  webgpu_traits = { workspace = true, optional = true }
  webxr-api = { workspace = true }
  
@@ -26,7 +26,7 @@ index 4b6c5eae74a585254a06ae379327f00ab6c63474..ea41581f4786944936c0634888aa6073
  
  [dev-dependencies]
 diff --git a/components/constellation/sandboxing.rs b/components/constellation/sandboxing.rs
-index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb8ccb242b 100644
+index 0552a7340bd1a6d927ba37945c3d5f0180a5b1cf..60f2cffc0119f6394f972919a0895f8d627d7d25 100644
 --- a/components/constellation/sandboxing.rs
 +++ b/components/constellation/sandboxing.rs
 @@ -11,7 +11,7 @@ use std::{env, process};
@@ -38,7 +38,7 @@ index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb
          not(target_arch = "arm"),
          not(target_arch = "aarch64"),
          not(target_arch = "riscv32"),
-@@ -97,7 +97,7 @@ pub fn content_process_sandbox_profile() -> Profile {
+@@ -101,7 +101,7 @@ pub fn content_process_sandbox_profile() -> Profile {
      not(target_os = "windows"),
      not(target_os = "ios"),
      not(target_os = "android"),
@@ -47,7 +47,7 @@ index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb
      not(target_arch = "arm"),
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
-@@ -130,7 +130,7 @@ pub fn content_process_sandbox_profile() -> Profile {
+@@ -134,7 +134,7 @@ pub fn content_process_sandbox_profile() -> Profile {
      target_os = "windows",
      target_os = "ios",
      target_os = "android",
@@ -56,7 +56,7 @@ index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb
      target_arch = "arm",
      target_arch = "riscv32",
      target_arch = "riscv64",
-@@ -146,7 +146,7 @@ pub fn content_process_sandbox_profile() {
+@@ -150,7 +150,7 @@ pub fn content_process_sandbox_profile() {
  #[cfg(any(
      target_os = "windows",
      target_os = "android",
@@ -65,7 +65,7 @@ index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb
      target_arch = "arm",
      target_arch = "aarch64",
      target_arch = "riscv32",
-@@ -181,7 +181,7 @@ pub fn spawn_multiprocess(
+@@ -185,7 +185,7 @@ pub fn spawn_multiprocess(
      not(target_os = "windows"),
      not(target_os = "ios"),
      not(target_os = "android"),
@@ -75,10 +75,10 @@ index 1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8..c17f984270d072eab7a965f9eb9813eb
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
 diff --git a/components/servo/Cargo.toml b/components/servo/Cargo.toml
-index 1ac2d40a0088865e8510df3a5eb8ded1473f807c..d530d3a5e81152c3c4669d965e570acd3210cb6e 100644
+index 7a65f0a7808fb0a4731017c48903ed7e24c5ca2a..8a0c69e8a296b7562756456cd5af64c5a10217bf 100644
 --- a/components/servo/Cargo.toml
 +++ b/components/servo/Cargo.toml
-@@ -215,7 +215,8 @@ gstreamer = { workspace = true, optional = true }
+@@ -216,7 +216,8 @@ gstreamer = { workspace = true, optional = true }
  servo-media-gstreamer = { workspace = true, optional = true }
  webxr = { workspace = true, optional = true, features = ["glwindow", "headless"] }
  
@@ -89,7 +89,7 @@ index 1ac2d40a0088865e8510df3a5eb8ded1473f807c..d530d3a5e81152c3c4669d965e570acd
  
  [target.'cfg(target_os = "windows")'.dependencies]
 diff --git a/components/servo/servo.rs b/components/servo/servo.rs
-index 6b20a80678d7ddf47adcc11ca963a9b0d4baf87e..92db83632458b9dccef5666bdae1c6c6d441f20a 100644
+index 5bf9b3f91603ca003576f4d1c8deca4414355149..f38b3d9013c7a372fe2328d3a3febafe3b8b6399 100644
 --- a/components/servo/servo.rs
 +++ b/components/servo/servo.rs
 @@ -22,7 +22,7 @@ use fonts::{SystemFontService, SystemFontServiceProxy};
@@ -101,7 +101,7 @@ index 6b20a80678d7ddf47adcc11ca963a9b0d4baf87e..92db83632458b9dccef5666bdae1c6c6
  ))]
  use gaol::sandbox::{ChildSandbox, ChildSandboxMethods};
  #[cfg(feature = "multiprocess")]
-@@ -75,7 +75,7 @@ use servo_constellation::UnprivilegedContent;
+@@ -77,7 +77,7 @@ use servo_constellation::UnprivilegedContent;
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
      not(target_arch = "riscv64"),
@@ -110,7 +110,7 @@ index 6b20a80678d7ddf47adcc11ca963a9b0d4baf87e..92db83632458b9dccef5666bdae1c6c6
  ))]
  use servo_constellation::content_process_sandbox_profile;
  use servo_constellation::{
-@@ -117,7 +117,7 @@ use crate::webview_delegate::{
+@@ -119,7 +119,7 @@ use crate::webview_delegate::{
  
  #[cfg(all(
      feature = "media-gstreamer",
@@ -119,7 +119,7 @@ index 6b20a80678d7ddf47adcc11ca963a9b0d4baf87e..92db83632458b9dccef5666bdae1c6c6
  ))]
  mod media_platform {
      use servo_media_gstreamer::GStreamerBackend;
-@@ -157,7 +157,7 @@ mod media_platform {
+@@ -159,7 +159,7 @@ mod media_platform {
      }
  }
  
@@ -128,7 +128,7 @@ index 6b20a80678d7ddf47adcc11ca963a9b0d4baf87e..92db83632458b9dccef5666bdae1c6c6
  mod media_platform {
      use servo_media_ohos::OhosBackend;
  
-@@ -168,7 +168,7 @@ mod media_platform {
+@@ -170,7 +170,7 @@ mod media_platform {
  }
  
  #[cfg(all(
@@ -137,7 +137,7 @@ index 6b20a80678d7ddf47adcc11ca963a9b0d4baf87e..92db83632458b9dccef5666bdae1c6c6
      not(all(feature = "media-gstreamer", not(target_os = "android")))
  ))]
  mod media_platform {
-@@ -1509,7 +1509,7 @@ pub fn run_content_process(token: String) {
+@@ -1545,7 +1545,7 @@ pub fn run_content_process(token: String) {
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
      not(target_arch = "riscv64"),
@@ -146,7 +146,7 @@ index 6b20a80678d7ddf47adcc11ca963a9b0d4baf87e..92db83632458b9dccef5666bdae1c6c6
  ))]
  fn create_sandbox() {
      ChildSandbox::new(content_process_sandbox_profile())
-@@ -1525,7 +1525,7 @@ fn create_sandbox() {
+@@ -1561,7 +1561,7 @@ fn create_sandbox() {
      target_arch = "aarch64",
      target_arch = "riscv32",
      target_arch = "riscv64",

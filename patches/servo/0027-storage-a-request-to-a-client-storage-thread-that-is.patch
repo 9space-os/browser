@@ -15,7 +15,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 21 insertions(+), 3 deletions(-)
 
 diff --git a/components/shared/storage/client_storage.rs b/components/shared/storage/client_storage.rs
-index dec44d4c8e938f94a367a411eb2abb48497f4992..7ff327a6259249eea468b5a3189b217e406cddcc 100644
+index 8568fd6c975a46fde22e9955a69ab2e2f038d310..b6955f367112c0f206cf0080d5b2e8caf6106d03 100644
 --- a/components/shared/storage/client_storage.rs
 +++ b/components/shared/storage/client_storage.rs
 @@ -31,6 +31,7 @@ impl ClientStorageThreadHandle {

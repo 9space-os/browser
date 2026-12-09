@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
-Date: Tue, 17 Nov 2026 16:58:42 +0100
+Date: Mon, 7 Dec 2026 14:24:22 +0100
 Subject: [PATCH] plan9: servoshell builds (no rfd, no arboard, gilrs only with
  gamepad, dummy hang sampler, config dir $home/lib/servo, egui default fonts,
  abort for hard-fail)
@@ -13,8 +13,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  ports/servoshell/desktop/event_loop.rs    |  1 +
  ports/servoshell/desktop/gui.rs           |  6 ++++++
  ports/servoshell/panic_hook.rs            |  4 ++++
- ports/servoshell/prefs.rs                 |  9 +++++++++
- 7 files changed, 47 insertions(+), 5 deletions(-)
+ ports/servoshell/prefs.rs                 |  8 +++++++-
+ 7 files changed, 45 insertions(+), 6 deletions(-)
 
 diff --git a/components/background_hang_monitor/lib.rs b/components/background_hang_monitor/lib.rs
 index 41eaef6ca9cd71e36f5c886380b644fd3a7d3707..cce33f8b8420011da6958c73cd7890c6927249c9 100644
@@ -31,7 +31,7 @@ index 41eaef6ca9cd71e36f5c886380b644fd3a7d3707..cce33f8b8420011da6958c73cd7890c6
  pub(crate) use crate::sampler::DummySampler as SamplerImpl;
  #[cfg(all(
 diff --git a/ports/servoshell/Cargo.toml b/ports/servoshell/Cargo.toml
-index 5d46f8ecc1132313bae4069b6ab32674ff56fabc..6c081923b6363a5992e48af66eb92fa4afdc4f04 100644
+index 6efdb3304e89b6adfc1b1ad2891bae47d00b814b..11ad83a1921c7e1ba67a0a5e5eddb93264fd096f 100644
 --- a/ports/servoshell/Cargo.toml
 +++ b/ports/servoshell/Cargo.toml
 @@ -62,7 +62,7 @@ bundled_freetype = ["servo/bundled_freetype"]
@@ -52,7 +52,7 @@ index 5d46f8ecc1132313bae4069b6ab32674ff56fabc..6c081923b6363a5992e48af66eb92fa4
  
  [target.'cfg(target_os = "android")'.dependencies]
  android_logger = { workspace = true }
-@@ -153,19 +155,22 @@ surfman = { workspace = true, features = ["sm-angle-default"] }
+@@ -153,18 +155,21 @@ surfman = { workspace = true, features = ["sm-angle-default"] }
  [target.'cfg(not(any(target_os = "android", target_env = "ohos")))'.dependencies]
  dirs = { workspace = true }
  egui = { workspace = true }
@@ -61,7 +61,6 @@ index 5d46f8ecc1132313bae4069b6ab32674ff56fabc..6c081923b6363a5992e48af66eb92fa4
 -gilrs = { workspace = true }
 +gilrs = { workspace = true, optional = true }
  glow = { workspace = true }
- headers = { workspace = true }
  itertools = { workspace = true }
 -rfd = { workspace = true }
  serde_json = { workspace = true }
@@ -79,11 +78,11 @@ index 5d46f8ecc1132313bae4069b6ab32674ff56fabc..6c081923b6363a5992e48af66eb92fa4
  signal-hook-registry = { workspace = true }
  
 diff --git a/ports/servoshell/desktop/dialog.rs b/ports/servoshell/desktop/dialog.rs
-index 617c210634c929678ff47b3011741d34e52d55b3..c8e1cdbd38ed2de5a6cceff3ce1b831c5c22269f 100644
+index 16e549d3259c5d9eba1781419597da170e187330..785fb11fe989fcb95dc8e9f2d6d32fb29b656ad1 100644
 --- a/ports/servoshell/desktop/dialog.rs
 +++ b/ports/servoshell/desktop/dialog.rs
 @@ -10,6 +10,7 @@ use std::task::{Context, Poll, Waker};
- use egui::{Area, Button, CornerRadius, Frame, Id, Modal, Order, RichText, Sense, Stroke, Vec2};
+ use egui::{Button, CornerRadius, Id, Modal, RichText, Sense, Stroke, Vec2};
  use itertools::Either;
  use log::{error, warn};
 +#[cfg(not(target_os = "plan9"))]
@@ -125,7 +124,7 @@ index 9051c80f60993b6d2e80d083f12ac75564c4eea1..0236290a8fa03e6e0b2e164eb4a0247a
  use log::warn;
  use servo::EventLoopWaker;
 diff --git a/ports/servoshell/desktop/gui.rs b/ports/servoshell/desktop/gui.rs
-index a8a5a481cf8a693f963680eb353f50cd521ad203..2712d484732c3028b391f143f59ddf229b39d9de 100644
+index 3e56d61c14390007ca42e13923aaeecb128a9e43..08d990f31b270ef3474dc42161e0fd9854fc21da 100644
 --- a/ports/servoshell/desktop/gui.rs
 +++ b/ports/servoshell/desktop/gui.rs
 @@ -214,6 +214,12 @@ fn configure_fonts() -> FontDefinitions {
@@ -158,22 +157,28 @@ index 662cb7ba80d094ac75edbd2f0f2f305aa659b443..43789c19230bc80daadcac4b2c774bfc
          error!("{}", msg);
      }
 diff --git a/ports/servoshell/prefs.rs b/ports/servoshell/prefs.rs
-index 0743aaf9f23daaae4a3dbc94d738edfb10297cb1..846824fb183bf45ae4b51551c3da7747f6d25a82 100644
+index 473722b247d8f325e7523dfc52c2343d87aac145..209b3c0310096f06725fb10afe120ba538fb3105 100644
 --- a/ports/servoshell/prefs.rs
 +++ b/ports/servoshell/prefs.rs
-@@ -157,6 +157,15 @@ pub fn default_config_dir() -> Option<PathBuf> {
+@@ -142,7 +142,7 @@ impl Default for ServoShellPreferences {
+     }
  }
  
- /// Overrides the default preference dir
-+/// 9space (Plan 9): $home/lib/servo
-+#[cfg(target_os = "plan9")]
-+pub fn default_config_dir() -> Option<PathBuf> {
-+    let mut config_dir = PathBuf::from(std::env::var_os("home")?);
-+    config_dir.push("lib");
-+    config_dir.push("servo");
-+    Some(config_dir)
-+}
+-#[cfg(all(not(target_os = "android"), not(target_env = "ohos")))]
++#[cfg(all(not(target_os = "android"), not(target_env = "ohos"), not(target_os = "plan9")))]
+ pub fn default_config_directory() -> Option<PathBuf> {
+     Some(::dirs::config_dir()?.join("servoshell"))
+ }
+@@ -165,6 +165,12 @@ pub(crate) static APPLICATION_FILES_DIRECTORY: OnceLock<PathBuf> = OnceLock::new
+ pub fn default_config_directory() -> Option<PathBuf> {
+     APPLICATION_FILES_DIRECTORY.get().cloned()
+ }
 +
++#[cfg(target_os = "plan9")]
++pub fn default_config_directory() -> Option<PathBuf> {
++    // 9space (Plan 9): $home/lib/servo
++    ::dirs::home_dir().map(|h| h.join("lib").join("servo"))
++}
  #[cfg(any(target_os = "android", target_env = "ohos"))]
- pub(crate) static DEFAULT_CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
- #[cfg(any(target_os = "android", target_env = "ohos"))]
+ pub fn default_storage_directory() -> Option<PathBuf> {
+     APPLICATION_FILES_DIRECTORY.get().cloned()

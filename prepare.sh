@@ -37,8 +37,13 @@ diff)
 		rm -f patches/$r/*.patch
 		git -C $r format-patch -q --no-numbered --no-signature --zero-commit --full-index -o "$TOP/patches/$r" pristine..plan9
 	done
+	# the git sources of sources.txt that crates/ has; a crates/ directory of another
+	# revision (left from before sources.txt moved to a new one) is no source of a patch
 	for d in crates/*/; do
-		c=$(basename "$d")
+		[ -d "$d" ] || continue
+		c=$(basename "$d") n=${c%-*} h=${c##*-}
+		awk -F'\t' -v n="$n" -v h="$h" '$1 == n && $3 == h {f = 1} END {exit !f}' sources.txt ||
+			{ echo "prepare: crates/$c: not the revision of sources.txt, left out"; continue; }
 		pub=$(published "$c")
 		(cd "$pub" && diff -ruN -x target -x .cargo-ok -x .cargo_vcs_info.json . "$TOP/crates/$c" || true) |
 			sed -E "s|^diff -ruN .* \./([^ ]*) $TOP/crates/$c/.*|diff -ruN a/\1 b/\1|;

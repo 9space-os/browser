@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 9 Dec 2026 08:19:29 +0100
+Subject: [PATCH] storage: the web storage thread saves its origins before it
+ answers Exit, not after
+
+WebStorageEnvironment saves an origin's data when it is dropped, and the thread's
+environments were dropped only after the loop had answered Exit. The constellation
+then went on, and Servo removed a temporary storage directory while the save was
+still running: sqlite failed with "disk I/O error" (IOERR_DELETE) at the end of each
+servoshot run since the nightly of 2026-12-06 (storage always on disk now). A
+persistent directory could lose the last save to the process' exit.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/storage/webstorage/mod.rs | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/components/storage/webstorage/mod.rs b/components/storage/webstorage/mod.rs
+index a887ba321d3b6d46bdd131485bf0eeaa5fdbac95..e96b4fe36e98cd5a1326fcef79edd8895a717b81 100644
+--- a/components/storage/webstorage/mod.rs
++++ b/components/storage/webstorage/mod.rs
+@@ -291,7 +291,12 @@ impl WebStorageManager {
+                     sender.send(ProcessReports::new(reports));
+                 },
+                 WebStorageThreadMsg::Exit(sender) => {
+-                    // Nothing to do since we save localstorage set eagerly.
++                    // Each origin's environment saves its data when dropped: before the
++                    // answer, not after it. The embedder removes a temporary storage
++                    // directory once the constellation has exited, so a save after the
++                    // answer met a directory going away (sqlite "disk I/O error" at the
++                    // end of each servoshot run) or a process that was gone.
++                    self.environments.clear();
+                     let _ = sender.send(());
+                     break;
+                 },

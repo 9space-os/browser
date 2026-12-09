@@ -17,10 +17,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 34 insertions(+), 6 deletions(-)
 
 diff --git a/components/fonts/platform/freetype/font.rs b/components/fonts/platform/freetype/font.rs
-index 3c9766db058e7a337ad3a4f1e7605f44f1023ab6..568b8995846fcce4780c9bf098d082f0a6965bd5 100644
+index 455d5f55bb7e414745a7a2daa6074070a4ee468e..ce54a4251813532470a6db33fb1a48aa0ebc88f5 100644
 --- a/components/fonts/platform/freetype/font.rs
 +++ b/components/fonts/platform/freetype/font.rs
-@@ -112,11 +112,12 @@ impl PlatformFontMethods for PlatformFont {
+@@ -110,11 +110,12 @@ impl PlatformFontMethods for PlatformFont {
              FontData::MemoryMapped(memory_mapped_font_data),
          );
          // 9space (Plan 9): no file mappings (memmap2 has only its stub there, which

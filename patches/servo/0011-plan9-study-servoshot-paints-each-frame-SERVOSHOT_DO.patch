@@ -1,34 +1,50 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
-Date: Tue, 17 Nov 2026 09:11:40 +0100
+Date: Mon, 7 Dec 2026 14:23:32 +0100
 Subject: [PATCH] plan9 study: servoshot paints each frame, SERVOSHOT_DONE,
  SERVOSHOT_GPU (SoftwareRenderingContext::new_on_adapter)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- components/shared/paint/rendering_context.rs | 13 ++++++-
+ components/shared/paint/rendering_context.rs | 18 ++++++++--
  ports/servoshot/src/main.rs                  | 36 ++++++++++++++++++--
- 2 files changed, 45 insertions(+), 4 deletions(-)
+ 2 files changed, 48 insertions(+), 6 deletions(-)
 
 diff --git a/components/shared/paint/rendering_context.rs b/components/shared/paint/rendering_context.rs
-index 9685ebc3f2803d2fb99d62eb3dd041ab7be2f738..129d34c2806b0a5b8767c7b85efb057365e9c1a5 100644
+index 26ab1866b8870f8d603713fe265c2baba106ad85..e0988c0e6aa223ae3965d8d3d79481bf294b65b1 100644
 --- a/components/shared/paint/rendering_context.rs
 +++ b/components/shared/paint/rendering_context.rs
-@@ -301,6 +301,13 @@ pub struct SoftwareRenderingContext {
+@@ -301,19 +301,27 @@ pub struct SoftwareRenderingContext {
  
  impl SoftwareRenderingContext {
      pub fn new(size: PhysicalSize<u32>) -> Result<Self, Error> {
+-        Self::new_with_optional_refresh_driver(size, None)
 +        Self::new_on_adapter(size, false)
 +    }
 +
-+    /// 9space study (S6): the same offscreen context on the hardware adapter (`hardware`), so
-+    /// headless measurements on Linux use the GPU as 9space does (there Mesa has one device,
-+    /// Zink on the GPU, for either adapter), not llvmpipe.
++    /// 9space study (S6): the same offscreen context on the hardware adapter when `hardware`
++    /// is set, so headless rendering can use the GPU (Mesa/Zink) instead of the software
++    /// adapter.
 +    pub fn new_on_adapter(size: PhysicalSize<u32>, hardware: bool) -> Result<Self, Error> {
++        Self::new_with_optional_refresh_driver(size, None, hardware)
+     }
+ 
+     pub fn new_with_refresh_driver(
+         size: PhysicalSize<u32>,
+         refresh_driver: Rc<dyn RefreshDriver>,
+     ) -> Result<Self, Error> {
+-        Self::new_with_optional_refresh_driver(size, Some(refresh_driver))
++        Self::new_with_optional_refresh_driver(size, Some(refresh_driver), false)
+     }
+ 
+     fn new_with_optional_refresh_driver(
+         size: PhysicalSize<u32>,
+         refresh_driver: Option<Rc<dyn RefreshDriver>>,
++        hardware: bool,
+     ) -> Result<Self, Error> {
          if size.width == 0 || size.height == 0 {
              log::error!(
-                 "Unable to create SoftwareRenderingContext with size under 1x1 ({size:?} provided)"
-@@ -309,7 +316,11 @@ impl SoftwareRenderingContext {
+@@ -323,7 +331,11 @@ impl SoftwareRenderingContext {
          }
  
          let connection = Connection::new()?;
@@ -38,9 +54,9 @@ index 9685ebc3f2803d2fb99d62eb3dd041ab7be2f738..129d34c2806b0a5b8767c7b85efb0573
 +        } else {
 +            connection.create_software_adapter()?
 +        };
-         let surfman_rendering_info = SurfmanRenderingContext::new(&connection, &adapter, None)?;
+         let surfman_rendering_info =
+             SurfmanRenderingContext::new(&connection, &adapter, refresh_driver)?;
  
-         let surfman_size = Size2D::new(size.width as i32, size.height as i32);
 diff --git a/ports/servoshot/src/main.rs b/ports/servoshot/src/main.rs
 index ee13d34f44ccc2d83f9ddc71d094b50a825fca24..0612323303865019427e25f1ef6ce23814b09ac3 100644
 --- a/ports/servoshot/src/main.rs

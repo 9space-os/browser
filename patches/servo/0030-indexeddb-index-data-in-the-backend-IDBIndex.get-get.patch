@@ -1,21 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
-Date: Thu, 3 Dec 2026 19:37:23 +0100
-Subject: [PATCH] indexeddb: index data in the backend, IDBIndex
- get/getKey/getAll/getAllKeys/count (servo PR #50391, not yet merged upstream)
+Date: Tue, 8 Dec 2026 12:03:42 +0100
+Subject: [PATCH] indexeddb: index data in the backend,
+ IDBIndex.get/getKey/getAll/count
 
-Taken from servo/servo PR #50391 (arihant2math, "indexeddb: Update index
-data in indexeddb backend", head 5b8fa53de6, opened 2026-11-30): index
-records written and removed with the object store's, backfilled when an
-index is created, and the IDBIndex queries. Upstream's indexes had no data
-(index_data never written; an index cursor iterated the store). Applied
-to the 2026-11-29 nightly with three use lists merged by hand; its WPT
-expectation files left out. Drop this patch when the nightly brings it.
-
-browser tests/idb.rc: 10/10 (compound key path, index get, getKey,
-count, getAll, getAllKeys, a reverse index cursor).
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Adapted to the restructured sqlite backend (object_store_index_model);
+the compound-key fix is already upstream, so only the index-query part
+is carried over (servo PR #50391).
 ---
  components/script/dom/indexeddb/idbcursor.rs  |  12 +-
  components/script/dom/indexeddb/idbindex.rs   | 148 ++++-
@@ -23,7 +14,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  .../script/dom/indexeddb/idbopendbrequest.rs  |   2 +-
  components/script/dom/indexeddb/idbrequest.rs | 112 +++-
  .../script/dom/indexeddb/idbtransaction.rs    |   6 +
- components/script/dom/indexeddb/key.rs        | 103 +++-
+ components/script/dom/indexeddb/key.rs        | 104 +++-
  .../script_bindings/codegen/Bindings.conf     |   2 +-
  .../script_bindings/webidls/IDBIndex.webidl   |  10 +-
  .../script_bindings/webidls/IDBRequest.webidl |   3 +-
@@ -32,7 +23,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  .../indexeddb/engines/sqlite/create.rs        |  37 +-
  .../engines/sqlite/index_data_model.rs        |  14 +
  .../engines/sqlite/object_data_model.rs       |   2 +-
- 15 files changed, 972 insertions(+), 137 deletions(-)
+ 15 files changed, 973 insertions(+), 137 deletions(-)
  create mode 100644 components/storage/indexeddb/engines/sqlite/index_data_model.rs
 
 diff --git a/components/script/dom/indexeddb/idbcursor.rs b/components/script/dom/indexeddb/idbcursor.rs
@@ -101,18 +92,18 @@ index 0ed1ac346cc00da2341ca152681500bb3ecdcbeb..0fbde74a1d79d6d23b9e259731c948a9
                  AsyncOperation::ReadWrite(AsyncReadWriteOperation::RemoveItem {
                      callback,
 diff --git a/components/script/dom/indexeddb/idbindex.rs b/components/script/dom/indexeddb/idbindex.rs
-index 67f5df0b1f6067c7b5523282f236315c416625b9..3b0bd8f0207cfe4e617f52afd5ed8565e377aa0f 100644
+index aa15066d3afc1df9ed1702e6cca821848ae09827..171af638fae2f4406dcc0a9626a47e4d03c25849 100644
 --- a/components/script/dom/indexeddb/idbindex.rs
 +++ b/components/script/dom/indexeddb/idbindex.rs
-@@ -6,6 +6,7 @@ use js::context::JSContext;
- use js::conversions::ToJSValConvertible;
- use js::gc::MutableHandleValue;
+@@ -8,6 +8,7 @@ use js::gc::MutableHandleValue;
+ use js::jsapi::Heap;
+ use js::jsval::JSVal;
  use js::rust::HandleValue;
 +use profile_traits::generic_callback::GenericCallback;
  use script_bindings::cell::DomRefCell;
  use script_bindings::codegen::GenericBindings::IDBIndexBinding::IDBIndexMethods;
  use script_bindings::codegen::GenericBindings::IDBTransactionBinding::IDBTransactionMode;
-@@ -13,7 +14,10 @@ use script_bindings::domstring::TracedDOMString;
+@@ -15,7 +16,10 @@ use script_bindings::domstring::TracedDOMString;
  use script_bindings::error::{Error, ErrorResult, Fallible};
  use script_bindings::reflector::{Reflector, reflect_dom_object};
  use script_bindings::str::DOMString;
@@ -124,7 +115,7 @@ index 67f5df0b1f6067c7b5523282f236315c416625b9..3b0bd8f0207cfe4e617f52afd5ed8565
  
  use crate::dom::bindings::codegen::Bindings::IDBCursorBinding::IDBCursorDirection;
  use crate::dom::bindings::refcounted::Trusted;
-@@ -24,7 +28,7 @@ use crate::dom::idbobjectstore::KeyPath;
+@@ -26,7 +30,7 @@ use crate::dom::idbobjectstore::KeyPath;
  use crate::dom::indexeddb::idbcursor::{IDBCursor, IterationParam, ObjectStoreOrIndex};
  use crate::dom::indexeddb::idbcursorwithvalue::IDBCursorWithValue;
  use crate::dom::indexeddb::idbobjectstore::IDBObjectStore;
@@ -133,7 +124,7 @@ index 67f5df0b1f6067c7b5523282f236315c416625b9..3b0bd8f0207cfe4e617f52afd5ed8565
  use crate::dom::indexeddb::key::convert_value_to_key_range;
  
  #[dom_struct]
-@@ -81,6 +85,71 @@ impl IDBIndex {
+@@ -86,6 +90,71 @@ impl IDBIndex {
          DomRoot::from_ref(&self.object_store)
      }
  
@@ -205,7 +196,7 @@ index 67f5df0b1f6067c7b5523282f236315c416625b9..3b0bd8f0207cfe4e617f52afd5ed8565
      pub(crate) fn verify_not_deleted(&self) -> ErrorResult {
          let stored_name = self.name.borrow().clone().root();
          let transaction = self.object_store.transaction();
-@@ -112,11 +181,7 @@ impl IDBIndex {
+@@ -117,11 +186,7 @@ impl IDBIndex {
          self.verify_not_deleted()?;
  
          // Step 3. If transaction is not active, throw a "TransactionInactiveError" DOMException.
@@ -218,7 +209,7 @@ index 67f5df0b1f6067c7b5523282f236315c416625b9..3b0bd8f0207cfe4e617f52afd5ed8565
  
          // Step 4. Let range be the result of running the steps to convert a value to a key range with query.
          let range = convert_value_to_key_range(cx, query, Some(false))?;
-@@ -156,7 +221,7 @@ impl IDBIndex {
+@@ -161,7 +226,7 @@ impl IDBIndex {
  
          IDBRequest::execute_async(
              cx,
@@ -227,7 +218,7 @@ index 67f5df0b1f6067c7b5523282f236315c416625b9..3b0bd8f0207cfe4e617f52afd5ed8565
              |callback| {
                  AsyncOperation::ReadOnly(AsyncReadOnlyOperation::Iterate {
                      callback,
-@@ -258,6 +323,73 @@ impl IDBIndexMethods<crate::DomTypeHolder> for IDBIndex {
+@@ -264,6 +329,73 @@ impl IDBIndexMethods<crate::DomTypeHolder> for IDBIndex {
          }
      }
  
@@ -302,12 +293,12 @@ index 67f5df0b1f6067c7b5523282f236315c416625b9..3b0bd8f0207cfe4e617f52afd5ed8565
      fn OpenCursor(
          &self,
 diff --git a/components/script/dom/indexeddb/idbobjectstore.rs b/components/script/dom/indexeddb/idbobjectstore.rs
-index 5183a2dd518525e3ff4247bf52fe67f2f689303a..9f5165e54d976fc2881342fda3bc6cb1ab9c4726 100644
+index 6a5b6934aeaeedfaaa9cc67bf568da48004f35d6..75b1b12a0f40490b095de3bf8753868b2a887337 100644
 --- a/components/script/dom/indexeddb/idbobjectstore.rs
 +++ b/components/script/dom/indexeddb/idbobjectstore.rs
-@@ -10,16 +10,17 @@ use js::conversions::ToJSValConvertible;
- use js::gc::MutableHandleValue;
- use js::jsval::NullValue;
+@@ -11,16 +11,17 @@ use js::gc::MutableHandleValue;
+ use js::jsapi::Heap;
+ use js::jsval::{JSVal, NullValue};
  use js::rust::HandleValue;
 +use profile_traits::generic_callback::GenericCallback;
  use script_bindings::cell::DomRefCell;
@@ -325,7 +316,7 @@ index 5183a2dd518525e3ff4247bf52fe67f2f689303a..9f5165e54d976fc2881342fda3bc6cb1
  };
  
  use crate::dom::bindings::codegen::Bindings::IDBCursorBinding::IDBCursorDirection;
-@@ -45,8 +46,9 @@ use crate::dom::indexeddb::idbrequest::IDBRequest;
+@@ -46,8 +47,9 @@ use crate::dom::indexeddb::idbrequest::IDBRequest;
  use crate::dom::indexeddb::idbtransaction::IDBTransaction;
  use crate::dom::indexeddb::key::{
      ExtractionResult, can_inject_key_into_value, convert_value_to_key, convert_value_to_key_range,
@@ -336,7 +327,7 @@ index 5183a2dd518525e3ff4247bf52fe67f2f689303a..9f5165e54d976fc2881342fda3bc6cb1
  
  #[derive(Clone, JSTraceable, MallocSizeOf)]
  pub enum KeyPath {
-@@ -318,6 +320,67 @@ impl IDBObjectStore {
+@@ -322,6 +324,67 @@ impl IDBObjectStore {
          Some(next as i64)
      }
  
@@ -404,7 +395,7 @@ index 5183a2dd518525e3ff4247bf52fe67f2f689303a..9f5165e54d976fc2881342fda3bc6cb1
      /// <https://www.w3.org/TR/IndexedDB-3/#object-store-in-line-keys>
      pub(crate) fn uses_inline_keys(&self) -> bool {
          self.key_path.is_some()
-@@ -468,6 +531,7 @@ impl IDBObjectStore {
+@@ -472,6 +535,7 @@ impl IDBObjectStore {
              },
              None => structuredclone::write(cx, cloned_js_value.handle(), None)?,
          };
@@ -412,7 +403,7 @@ index 5183a2dd518525e3ff4247bf52fe67f2f689303a..9f5165e54d976fc2881342fda3bc6cb1
          let Ok(serialized_value) = postcard::to_stdvec(&cloned_value) else {
              return Err(Error::InvalidState(None));
          };
-@@ -483,6 +547,7 @@ impl IDBObjectStore {
+@@ -487,6 +551,7 @@ impl IDBObjectStore {
                      value: serialized_value,
                      should_overwrite: !no_overwrite,
                      key_generator_current_number: key_generator_current_number_for_put,
@@ -420,7 +411,7 @@ index 5183a2dd518525e3ff4247bf52fe67f2f689303a..9f5165e54d976fc2881342fda3bc6cb1
                  })
              },
              None,
-@@ -1029,6 +1094,8 @@ impl IDBObjectStoreMethods<crate::DomTypeHolder> for IDBObjectStore {
+@@ -1055,6 +1120,8 @@ impl IDBObjectStoreMethods<crate::DomTypeHolder> for IDBObjectStore {
          // If multiEntry is set, set index’s multiEntry flag.
          let operation = AsyncSchemaOperation::CreateIndex {
              callback: self.transaction.create_abort_callback(),
@@ -672,21 +663,22 @@ index 2204245f8112a4184935cdef8f57988c712c8619..6ad98a8fc942b47b7f8ffa86b08eb74d
                  if this.mode == IDBTransactionMode::Versionchange {
                      if let Some(old_version) = this.version_change_old_version.get() {
 diff --git a/components/script/dom/indexeddb/key.rs b/components/script/dom/indexeddb/key.rs
-index 8810fb1b06e50cec4ec69d7c4a31e5b561e7b272..909adae12b48d08f74580f0fcbf9d2fdb82c4941 100644
+index 566d5a6982f79cdaca4a1826a998762c842b3021..f7d4c053077d703ce331799fa5b4ebcb0437284b 100644
 --- a/components/script/dom/indexeddb/key.rs
 +++ b/components/script/dom/indexeddb/key.rs
-@@ -14,8 +14,8 @@ use js::jsapi::{
+@@ -14,8 +14,9 @@ use js::jsapi::{
  };
  use js::jsval::{DoubleValue, ObjectValue, UndefinedValue};
  use js::rust::wrappers2::{
--    GetArrayLength, IsArrayObject, JS_HasOwnPropertyById, JS_IndexToId, JS_IsIdentifier,
--    NewDateObject, ObjectIsDate, SameValue,
-+    GetArrayLength, IsArrayObject, JS_ClearPendingException, JS_HasOwnPropertyById,
-+    JS_IndexToId, JS_IsIdentifier, NewDateObject, ObjectIsDate, SameValue,
+-    GetArrayLength, IsArrayObject, JS_DefinePropertyById2, JS_HasOwnPropertyById, JS_IndexToId,
+-    JS_IsIdentifier, JS_StringToId, NewDateObject, ObjectIsDate, SameValue,
++    GetArrayLength, IsArrayObject, JS_ClearPendingException, JS_DefinePropertyById2,
++    JS_HasOwnPropertyById, JS_IndexToId, JS_IsIdentifier, JS_StringToId, NewDateObject,
++    ObjectIsDate, SameValue,
  };
- use js::rust::{HandleValue, MutableHandleValue};
+ use js::rust::{HandleId, HandleObject, HandleValue, MutableHandleId, MutableHandleValue};
  use js::typedarray::{ArrayBuffer, ArrayBufferU8, ArrayBufferView};
-@@ -379,6 +379,64 @@ pub fn convert_value_to_key(
+@@ -379,6 +380,64 @@ pub fn convert_value_to_key(
      Ok(ConversionResult::Invalid)
  }
  
@@ -751,7 +743,7 @@ index 8810fb1b06e50cec4ec69d7c4a31e5b561e7b272..909adae12b48d08f74580f0fcbf9d2fd
  /// <https://www.w3.org/TR/IndexedDB-3/#convert-a-value-to-a-key-range>
  pub fn convert_value_to_key_range(
      cx: &mut JSContext,
-@@ -423,6 +481,9 @@ pub(crate) fn map_backend_error_to_dom_error(error: BackendError) -> Error {
+@@ -423,6 +482,9 @@ pub(crate) fn map_backend_error_to_dom_error(error: BackendError) -> Error {
              quota: None,
              requested: None,
          },
@@ -761,7 +753,7 @@ index 8810fb1b06e50cec4ec69d7c4a31e5b561e7b272..909adae12b48d08f74580f0fcbf9d2fd
          BackendError::DbErr(details) => {
              Error::Operation(Some(format!("IndexedDB open failed: {details}")))
          },
-@@ -788,6 +849,26 @@ pub(crate) fn inject_key_into_value(
+@@ -822,6 +884,26 @@ pub(crate) fn inject_key_into_value(
      Ok(true)
  }
  
@@ -788,7 +780,7 @@ index 8810fb1b06e50cec4ec69d7c4a31e5b561e7b272..909adae12b48d08f74580f0fcbf9d2fd
  /// <https://www.w3.org/TR/IndexedDB-3/#extract-a-key-from-a-value-using-a-key-path>
  pub(crate) fn extract_key(
      cx: &mut JSContext,
-@@ -808,16 +889,14 @@ pub(crate) fn extract_key(
+@@ -842,16 +924,14 @@ pub(crate) fn extract_key(
      // Step 3. Let key be the result of running the steps to convert a value to a key with r if the
      // multiEntry flag is unset, and the result of running the steps to convert a value to a
      // multiEntry key with r otherwise. Rethrow any exceptions.
@@ -814,10 +806,10 @@ index 8810fb1b06e50cec4ec69d7c4a31e5b561e7b272..909adae12b48d08f74580f0fcbf9d2fd
  
      // Step 5. Return key.
 diff --git a/components/script_bindings/codegen/Bindings.conf b/components/script_bindings/codegen/Bindings.conf
-index 8c9c17aa7a7ed6c0ef439b525be81c915c492713..2ad0990f7907431a6a713673399d0f84c97e7c3c 100644
+index 02704f543d4458b6418a276231fe862d29b3562f..8468e20e17c832cf5e66b18439f010fd8186efc0 100644
 --- a/components/script_bindings/codegen/Bindings.conf
 +++ b/components/script_bindings/codegen/Bindings.conf
-@@ -1102,7 +1102,7 @@ DOMInterfaces = {
+@@ -1116,7 +1116,7 @@ DOMInterfaces = {
  },
  
  'IDBIndex': {
@@ -867,7 +859,7 @@ index 0e09cd6827c41b1e1f11155eeb207bc43a3f139f..f1714ada456256fcd43ad4a3e3ecf812
    readonly attribute IDBRequestReadyState readyState;
  
 diff --git a/components/shared/storage/indexeddb.rs b/components/shared/storage/indexeddb.rs
-index b2da50e386b9f499049acd4d81fc2f008e9256fa..5c1fd2c8488f31187855c34df4ef6417b2b8cb69 100644
+index ee8dd93dcbf90ee2dc85b1eb5ce3731fddfcfa80..b89522ab0aea06e404ab5a04ad4adff389874c91 100644
 --- a/components/shared/storage/indexeddb.rs
 +++ b/components/shared/storage/indexeddb.rs
 @@ -34,6 +34,8 @@ pub enum BackendError {
@@ -972,7 +964,7 @@ index b2da50e386b9f499049acd4d81fc2f008e9256fa..5c1fd2c8488f31187855c34df4ef6417
          key_path: KeyPath,
          unique: bool,
 diff --git a/components/storage/indexeddb/engines/sqlite.rs b/components/storage/indexeddb/engines/sqlite.rs
-index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977b607c6ff 100644
+index ea6daac8fde112bc21795d7e529363f4e2f6b112..dc7ba47c3c3ee6774accc5b5cbe6d9edb8fac7a8 100644
 --- a/components/storage/indexeddb/engines/sqlite.rs
 +++ b/components/storage/indexeddb/engines/sqlite.rs
 @@ -6,14 +6,19 @@ use std::sync::Arc;
@@ -1353,7 +1345,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
          connection.execute(
              "DELETE FROM object_store_index WHERE object_store_id = ?",
              params![object_store.id],
-@@ -409,6 +591,54 @@ impl SqliteEngine {
+@@ -425,6 +607,54 @@ impl SqliteEngine {
          Ok(CreateObjectResult::Created)
      }
  
@@ -1408,7 +1400,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
      fn rename_index(
          connection: &Connection,
          store_name: &str,
-@@ -441,9 +671,18 @@ impl SqliteEngine {
+@@ -457,9 +687,18 @@ impl SqliteEngine {
          )?;
  
          // Delete the index if it exists
@@ -1430,7 +1422,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
          )?;
          Ok(())
      }
-@@ -554,6 +793,7 @@ impl KvsEngine for SqliteEngine {
+@@ -574,6 +813,7 @@ impl KvsEngine for SqliteEngine {
                          value,
                          should_overwrite,
                          key_generator_current_number,
@@ -1438,7 +1430,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
                      }) => {
                          let (key, key_generator_current_number) = match key {
                              Some(key) => (key, key_generator_current_number),
-@@ -592,8 +832,9 @@ impl KvsEngine for SqliteEngine {
+@@ -612,8 +852,9 @@ impl KvsEngine for SqliteEngine {
                                  value,
                                  should_overwrite,
                                  key_generator_current_number,
@@ -1449,7 +1441,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
                          );
                      },
                      AsyncOperation::ReadOnly(AsyncReadOnlyOperation::GetItem {
-@@ -684,22 +925,91 @@ impl KvsEngine for SqliteEngine {
+@@ -704,22 +945,91 @@ impl KvsEngine for SqliteEngine {
                                  .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
                          );
                      },
@@ -1545,16 +1537,16 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
                          }
                      },
                      AsyncOperation::Schema(AsyncSchemaOperation::CreateObjectStore { .. }) => {
-@@ -891,7 +1201,7 @@ mod tests {
+@@ -923,7 +1233,7 @@ mod tests {
+     use url::Host;
  
-     use crate::ClientStorageThreadFactory;
      use crate::indexeddb::IndexedDBDescription;
 -    use crate::indexeddb::engines::sqlite::encoding;
 +    use crate::indexeddb::engines::sqlite::{StoreError, encoding};
      use crate::indexeddb::engines::{KvsEngine, KvsOperation, KvsTransaction, SqliteEngine};
+     use crate::{ClientStorageThreadFactory, DataDirectory};
  
-     fn install_test_namespace() {
-@@ -1139,6 +1449,7 @@ mod tests {
+@@ -1177,6 +1487,7 @@ mod tests {
              vec![1, 2, 3],
              true,
              None,
@@ -1562,7 +1554,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
          )
          .expect("Failed to insert item");
  
-@@ -1224,6 +1535,7 @@ mod tests {
+@@ -1263,6 +1574,7 @@ mod tests {
                              value: vec![1, 2, 3],
                              should_overwrite: false,
                              key_generator_current_number: None,
@@ -1570,7 +1562,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
                          }),
                      },
                      KvsOperation {
-@@ -1234,6 +1546,7 @@ mod tests {
+@@ -1273,6 +1585,7 @@ mod tests {
                              value: vec![4, 5, 6],
                              should_overwrite: false,
                              key_generator_current_number: None,
@@ -1578,7 +1570,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
                          }),
                      },
                      KvsOperation {
-@@ -1247,6 +1560,7 @@ mod tests {
+@@ -1286,6 +1599,7 @@ mod tests {
                              value: vec![7, 8, 9],
                              should_overwrite: false,
                              key_generator_current_number: None,
@@ -1586,7 +1578,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
                          }),
                      },
                      // Try to put a duplicate key without overwrite
-@@ -1258,6 +1572,7 @@ mod tests {
+@@ -1297,6 +1611,7 @@ mod tests {
                              value: vec![10, 11, 12],
                              should_overwrite: false,
                              key_generator_current_number: None,
@@ -1594,7 +1586,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
                          }),
                      },
                      KvsOperation {
-@@ -1268,6 +1583,7 @@ mod tests {
+@@ -1307,6 +1622,7 @@ mod tests {
                              value: vec![13, 14, 15],
                              should_overwrite: true,
                              key_generator_current_number: None,
@@ -1602,7 +1594,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
                          }),
                      },
                      KvsOperation {
-@@ -1350,6 +1666,120 @@ mod tests {
+@@ -1389,6 +1705,120 @@ mod tests {
          clear.1.recv().unwrap().unwrap();
      }
  
@@ -1723,7 +1715,7 @@ index f7afc546ab4d3e807bc782ad3c3e7a4521b1c622..49d210270d4af217a057e93c26db6977
      #[test]
      fn test_delete_item_range_respects_open_bounds() {
          fn remaining_keys_after_delete(
-@@ -1384,6 +1814,7 @@ mod tests {
+@@ -1424,6 +1854,7 @@ mod tests {
                      vec![key as u8],
                      false,
                      None,

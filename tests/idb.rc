@@ -7,8 +7,11 @@ tests=`{basename -d $0}
 gpu
 SERVOSHOT_GPU=1
 SERVOSHOT_PREFS='dom_indexeddb_enabled=true'
+# done at the page's last line, not at Complete plus a settle time: the first servoshot of a
+# fresh guest got the transaction's results more than 2 s after Complete (2026-12-09)
+SERVOSHOT_DONE='idb done'
 net
 web
 pages
-$tests/servoshot http://127.1:8080/idb.html /tmp/idb.png 800x600 2000 30 >[2=1] | grep '^console Log: idb |console Error' | sed 's/^console Log: //'
+$tests/servoshot http://127.1:8080/idb.html /tmp/idb.png 800x600 2000 60 >[2=1] | grep '^console Log: idb |console Error' | sed 's/^console Log: //'
 echo kill > /proc/$pagespid/note; echo kill > /proc/$webpid/note

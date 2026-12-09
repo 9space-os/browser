@@ -993,3 +993,19 @@ none), so on Plan 9 it falls back to a journal per transaction. Next: WAL withou
 shared memory, which sqlite allows with locking_mode=EXCLUSIVE (the index in the heap;
 also no lock directory per transaction): libsqlite3-sys without SQLITE_OMIT_WAL, and
 exclusive locking for Servo's storage databases (one connection each).
+
+### WAL on Plan 9: libsqlite3-sys's own VFS (2026-12-09)
+
+The localStorage cost above was sqlite's journal: Servo asks for `journal_mode = WAL`,
+and our sqlite had none (SQLITE_OMIT_WAL; its shared index is mmap). toolchain/rust's
+libsqlite3-sys now has a VFS of its own, "plan9" (sqlite3/plan9.c: the locks and the WAL
+index in a segment of segment(3) per database; toolchain/rust NOTES.md 2026-12-09), and
+WAL on; Servo needs no change. Its test found a kernel bug: with mount -C (the root, from
+lib/namespace) a process read a stale copy of a file another process wrote (the tree's
+port/cache.c, patch-upstream 0125; fixed in main eaa417589). servoshot 8339bdb8 on that
+kernel (CACHE/browser/runs/wal-20261209): mdn's localStorage goes to webstorage.sqlite-wal
+(211 writes, no journal made and removed per setItem; before 870 writes), Complete at
+8.4 s (one run; 12-18 s before); idb 11/11. tests/loadtime.rc stays at about 1 s a start
+against 0.17 s of 8021b7f5 (each start makes two new registries in a new temporary
+directory: 17 page writes each). The guest's "disk" is the root's ufs over 9P through
+QEMU's slirp, 7-13 ms a write: realweb's times there measure it, not a disk.

@@ -980,6 +980,16 @@ temporary directory when none is given (servoshot); before, servoshot had none a
 it in memory. Each document load writes there (sqlite; WAL fails without shared memory
 on Plan 9, so a journal per transaction), and that costs about a second on the guest's
 disk. servoshell has kept a storage directory on disk all along ($home/.local/share).
-Open: which writes per document, and whether they are needed (then: fewer, or sqlite
-without the per-transaction journal on plan9); until then realweb's times measure the
-disk.
+What is written (tests/iotrace.rc: servoshot under iostats(4)): not per document but per
+start and per web storage change. Each start makes two new registries (vedro, client
+storage) in a new temporary directory: one transaction per schema statement, about 50
+journal writes each (servo 0033 makes it one transaction: 2 journal writes; the rest of
+the start cost is the registry's 17 page writes, at about 7 ms a write on the guest's
+disk, and the dotfile locks). On mdn, the page's localStorage: 86 setItem, each one
+transaction (webstorage.sqlite: journal made, 8 writes, removed; 870 writes, about 13 ms
+each): the 10 s gap. Upstream asks for journal_mode=WAL (a commit is one append to the
+WAL); our sqlite is built with SQLITE_OMIT_WAL (WAL's shared index is mmap, APE has
+none), so on Plan 9 it falls back to a journal per transaction. Next: WAL without
+shared memory, which sqlite allows with locking_mode=EXCLUSIVE (the index in the heap;
+also no lock directory per transaction): libsqlite3-sys without SQLITE_OMIT_WAL, and
+exclusive locking for Servo's storage databases (one connection each).

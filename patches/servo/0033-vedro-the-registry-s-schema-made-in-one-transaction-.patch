@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 9 Dec 2026 13:17:13 +0100
+Subject: [PATCH] vedro: the registry's schema made in one transaction, not one
+ per statement
+
+Each CREATE TABLE/INDEX of SqliteEngine::init was a transaction of its own in autocommit
+mode: a journal file made, written, synced and removed for each, about 20 for a new
+registry. With the storage on disk (a temporary directory when none is given) that cost
+every Servo start seconds on Plan 9 (no WAL there; iostats: 4 s of writes for two
+registries).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ components/vedro/vedro/registry.rs | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/components/vedro/vedro/registry.rs b/components/vedro/vedro/registry.rs
+index d04dd6f50964ec9073833e5fdfbefa64ef1af638..a7a0d29e569176771da04faa82685123ce66d6b3 100644
+--- a/components/vedro/vedro/registry.rs
++++ b/components/vedro/vedro/registry.rs
+@@ -77,7 +77,14 @@ impl SqliteEngine {
+     }
+ 
+     fn init(connection: &Connection) -> rusqlite::Result<()> {
++        // (outside the transaction: foreign_keys is a no-op inside one)
+         connection.execute(r#"PRAGMA foreign_keys = ON;"#, [])?;
++        // The schema in one transaction: each statement on its own was a transaction of its
++        // own, a journal file made, written, synced and removed for each (about 20 for a new
++        // registry); on a slow disk that delayed every start by seconds (9space: Plan 9's
++        // sqlite has no WAL, the storage directory is on disk).
++        let tx = connection.unchecked_transaction()?;
++        let connection: &Connection = &tx;
+         connection.execute(
+             r#"CREATE TABLE IF NOT EXISTS sheds (
+             id INTEGER PRIMARY KEY,
+@@ -172,6 +179,7 @@ impl SqliteEngine {
+                 ON shelves(origin, shed_id);
+             "#,
+         )?;
++        tx.commit()?;
+         // TODO: Delete expired and non-persistent buckets on startup
+         Ok(())
+     }

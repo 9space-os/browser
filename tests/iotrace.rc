@@ -1,0 +1,22 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/iotrace.rc PAGE|URL [SERVOSHOT]: one servoshot run on tests/pages/PAGE (over HTTP,
+# pageserve.rc) or on URL, under iostats(4): each file's 9P operations and their times, to see
+# what a document load reads and writes (the storage directory in /tmp: since the
+# nightly of 2026-12-06 Servo keeps its storage on disk).
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+page=$1
+shot=$2
+if(~ $#shot 0) shot=$tests/servoshot
+gpu
+net
+web
+pages
+SERVOSHOT_GPU=1
+echo '== iotrace' $page $shot
+url=http://127.1:8080/$page
+if(~ $page *://*) url=$page
+iostats $shot $url /tmp/iotrace.png 800x600 500 60 >[2=1] | grep -v '^servoshot: frame'
+echo kill > /proc/$pagespid/note; echo kill > /proc/$webpid/note

@@ -1,0 +1,21 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/profile.rc URL [N]: servoshot on URL N times (default 2: the first is cold), each
+# with Servo's time profiler (SERVOSHOT_PROFILE), as realweb.rc runs it (GPU, webfs-rs);
+# per run its HeadParsed and Complete, then the profiler's table (category, mean, ...).
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+url=$1
+n=$2
+if(~ $#n 0) n=2
+gpu
+net
+web -d
+SERVOSHOT_GPU=1
+for(i in `{seq $n}){
+	echo '== profile '^$i $url
+	SERVOSHOT_PROFILE=/tmp/profile-$i.txt $tests/servoshot $url /tmp/profile-$i.png 1920x1080 3000 120 >[2=1] | grep '^servoshot: (HeadParsed|Complete|.*written)'
+	cat /tmp/profile-$i.txt
+}
+echo kill > /proc/$webpid/note

@@ -962,3 +962,24 @@ JavaScript's dates were UTC and navigator.language en-US whatever the system had
   2026-12-06 build: 6.54 / 2.05 (ab-20261209-0920). So it came between 2026-11-29 and
   2026-12-06. HeadParsed is 1-2 s later already (same webfs-rs, Servo's start no slower);
   mdn makes fewer requests (75 / 99). The user takes the nightly; a profile run is next.
+
+### The slowdown: storage on disk (2026-12-09)
+
+A profile run (tests/profile.rc: servoshot's new SERVOSHOT_PROFILE, servo 0032, Servo's
+time profiler): on mdn (12.5 s to Complete, warm) layout, HTML parsing and painting take
+under 0.5 s together; the time is waiting. tests/netlog.rc (webfs-rs -d's request times,
+old 8021b7f5 against new): the answers come as fast in both; the new build is idle for
+10 s after the first requests, then loads mdn's script chunks. SERVO_NET=direct (Servo's
+own hyper) is as slow: not the webfs path. Backpressure, upstream's new fetch feature, is
+off by default. tests/loadtime.rc (pages/lt-*.html: no iframe and each kind of iframe,
+over HTTP): the new build pays about 1.2 s per document load, whatever the document
+(about:blank iframe: 1.9 s against 0.17 s); with ramfs on /tmp both builds take
+0.15-0.23 s (CACHE/browser/runs/profile-20261209/ramfs.log). The cause: since this
+nightly Servo keeps its storage (web storage, client storage, cookies) on disk always, a
+temporary directory when none is given (servoshot); before, servoshot had none and kept
+it in memory. Each document load writes there (sqlite; WAL fails without shared memory
+on Plan 9, so a journal per transaction), and that costs about a second on the guest's
+disk. servoshell has kept a storage directory on disk all along ($home/.local/share).
+Open: which writes per document, and whether they are needed (then: fewer, or sqlite
+without the per-transaction journal on plan9); until then realweb's times measure the
+disk.

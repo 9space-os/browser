@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 9 Dec 2026 13:02:00 +0100
+Subject: [PATCH] servoshot: SERVOSHOT_PROFILE=FILE, Servo's time profiler (as
+ servoshell's --profile)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ports/servoshot/src/main.rs | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/ports/servoshot/src/main.rs b/ports/servoshot/src/main.rs
+index dfd4c28addcba13506e4b3e2479f97ccad964aca..608825a480325b558776df0d44d6d337c809a4d3 100644
+--- a/ports/servoshot/src/main.rs
++++ b/ports/servoshot/src/main.rs
+@@ -15,6 +15,8 @@
+ //! as soon as a console message starts with text (a benchmark's result line), not at load
+ //! complete plus SETTLE_MS. env SERVOSHOT_GPU=1: the hardware adapter (see main).
+ //! env SERVOSHOT_PREFS=name=value,...: preferences, as servoshell's --pref.
++//! env SERVOSHOT_PROFILE=FILE: Servo's time profiler, its table to FILE at the exit (as
++//! servoshell's --profile FILE): where a page's load spends its time, by category.
+ 
+ use std::cell::Cell;
+ use std::rc::Rc;
+@@ -130,7 +132,12 @@ fn main() {
+             prefs.set_value(name, servo::PrefValue::from_booleanish_str(value));
+         }
+     }
++    let mut opts = servo::Opts::default();
++    if let Ok(file) = std::env::var("SERVOSHOT_PROFILE") {
++        opts.time_profiling = Some(servo::OutputOptions::FileName(file));
++    }
+     let servo = ServoBuilder::default()
++        .opts(opts)
+         .preferences(prefs)
+         .event_loop_waker(Box::new(waker.clone()))
+         .build();

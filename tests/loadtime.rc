@@ -1,0 +1,22 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/loadtime.rc [SERVOSHOT...]: the time to the load event (servoshot's Complete) of the
+# pages lt-*.html (no iframe, iframes of each kind), over HTTP (pageserve.rc), with each
+# servoshot given (default /tests/servoshot): which kind of page delays the load event.
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+shots=$*
+if(~ $#shots 0) shots=$tests/servoshot
+gpu
+net
+web
+pages
+SERVOSHOT_GPU=1
+for(page in plain blank nosrc srcdoc same script){
+	for(shot in $shots){
+		t=`{$shot http://127.1:8080/lt-$page.html /tmp/lt.png 800x600 500 60 >[2=1] | grep '^servoshot: Complete at' | sed 's/.* at //'}
+		echo loadtime $page $shot $t
+	}
+}
+echo kill > /proc/$pagespid/note; echo kill > /proc/$webpid/note

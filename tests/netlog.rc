@@ -1,0 +1,21 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/netlog.rc URL [SERVOSHOT]: one servoshot run on URL (as realweb.rc: GPU,
+# webfs-rs -d) and webfs-rs' request lines of it: "webfs: METHOD url +T", "webfs: head
+# STATUS url +T", "webfs: done url N B +T" (T: seconds since webfs-rs started), to see
+# when Servo asks and when the answers come. SERVOSHOT: another binary (an A/B's old one).
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+url=$1
+shot=$2
+if(~ $#shot 0) shot=$tests/servoshot
+gpu
+net
+web -d
+SERVOSHOT_GPU=1
+echo '== netlog' $shot $url
+echo 'webfs: start +'^`{date -n}
+$shot $url /tmp/netlog.png 1920x1080 3000 120 >[2=1] | grep '^servoshot: (servo at|HeadParsed|Complete|.*written)'
+grep '^webfs: ' /tmp/webfs.log | grep -v '^webfs: <-'
+echo kill > /proc/$webpid/note

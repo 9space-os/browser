@@ -1065,3 +1065,14 @@ shader cache fix of 2026-12-02 (tree 39b7d2889). servoshot on about:blank in the
 MESA_SHADER_CACHE_DISABLE=true 41-47 ms. So the cache costs about 20 ms a start (opening
 its index and parts in $home/lib/mesa on the root's ufs over 9P), the rest is surfman's
 EGL and zink on venus; 0.04 s was the figure of 2026-11-21.
+
+### The overlay scrollbars dragged: tests/input.rc (2026-12-10)
+
+Patch 0029's thumb dragging, open since 2026-12-04 ("to be tried by hand"), is now in
+tests/input.rc: after the wheel, the thumb of pages/input.html's vertical bar (10 px at the
+viewport's right edge, 117 of 686 px long for 4000 px) is dragged 300 px down by
+/dev/mousein: scrollY 1749 (300 x (4000-686)/(686-117) = 1747), then back up: 0; the link
+click after it works. input 8/8. A trap on the way: an apostrophe in the window script's
+echo line ("scrollbar's") opened an rc quote, the script ended at a syntax error before the
+drag, and every press after it was missing; the test now prints wsys' log (the steps and
+the script's errors).

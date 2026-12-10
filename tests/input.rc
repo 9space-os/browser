@@ -24,6 +24,11 @@ cat > /tmp/inputwin.rc <<'!'
 fn m { echo A $1 $2 $3; sleep 0.05 }
 fn click { { m $1 $2 1; m $1 $2 0 } >/dev/mousein; sleep 0.5 }
 fn wheel { for(i in `{seq $3}) { m $1 $2 $4; m $1 $2 0 } >/dev/mousein; sleep 1 }
+# drag x0 y0 x1 y1: button 1 pressed at x0,y0, moved in 10 steps, let go at x1,y1
+fn drag { {
+	m $1 $2 1
+	for(k in `{seq 10}) m `{echo $1+'('$3-$1')'*$k/10 | hoc} `{echo $2+'('$4-$2')'*$k/10 | hoc} 1
+	m $3 $4 0 } >/dev/mousein; sleep 1 }
 window -r 0 0 1280 800 'rc -c ''$tests/servoshell file://$tests/pages/input.html >/tmp/shell.log >[2=1]; echo servoshell: exit $status >>/tmp/shell.log'''
 sleep 25
 echo step: click the text field
@@ -36,6 +41,14 @@ wheel 500 400 10 16
 sleep 1
 echo step: wheel up 10
 wheel 500 400 10 8
+sleep 1
+# the overlay scrollbar (servo 0029): its thumb at the viewport's right edge (10 px), at
+# the top 56..~174 (688 of 4000 px seen); 300 px down scrolls ~1700 px
+echo step: drag the thumb of the scrollbar
+drag 1023 100 1023 400
+sleep 1
+echo step: drag it back to the top
+drag 1023 400 1023 60
 sleep 1
 echo step: click the link
 click 60 150
@@ -54,7 +67,16 @@ if(grep -s 'input: scrollY [1-9]' /tmp/shell.log) ok wheel-down
 if not fail wheel-down: no scrollY above 0
 if(grep -s 'input: scrollY 0' /tmp/shell.log) ok wheel-up
 if not fail wheel-up: not back at scrollY 0
+# the first scroll after the wheel's way back to 0: the drag's
+dragged=`{awk '/input: scrollY 0$/ { z = 1; next } z && /input: scrollY / { print $NF; exit }' /tmp/shell.log}
+if(! ~ $dragged '' && test $dragged -ge 1000) ok scrollbar-drag $dragged
+if not fail scrollbar-drag: scrollY after the drag $"dragged^, want 1000 or more
+back=`{awk '/input: scrollY 0$/ { z++ } z == 1 && /input: scrollY [1-9]/ { d = 1 } d && /input: scrollY 0$/ && z == 2 { print "yes"; exit }' /tmp/shell.log}
+if(~ $back yes) ok scrollbar-drag-back
+if not fail scrollbar-drag-back: not back at scrollY 0 after dragging the thumb up
 if(saw 'navigated to page two') ok link
 if not fail link: page two did not load
+sed 's/^/wsys: /' /tmp/wsys.log
+echo scrolls: `{grep 'input: scrollY' /tmp/shell.log | sed 's/.*scrollY //'}
 echo '== servoshell log (without frame stats)'; grep -v '^wsi plan9 [0-9]' /tmp/shell.log | sed 30q
 echo input: $nok ok, $nfail failed

@@ -9,6 +9,8 @@ description = "Messages between processes on 9space: pipe(2), 9P through a serve
 [dependencies]
 # pipe, /srv, mount: the tree's p9win (cargo-plan9.toml's [patch])
 p9win = "0.1"
+# 9P2000: the tree's ninep crate (scripts/cargo-env.sh's [patch])
+ninep = "0.1"
 
 [profile.release]
 debug = 1

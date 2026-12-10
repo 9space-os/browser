@@ -18,6 +18,8 @@ bytes = "1"
 url = "2"
 # pipe, /srv, mount: the tree's sys/src/rust/plan9/p9win (MIT), by cargo-browser.toml's [patch]
 p9win = "0.1"
+# 9P2000: the tree's sys/src/rust/plan9/ninep (MIT), by scripts/cargo-env.sh's [patch]
+ninep = "0.1"
 
 [profile.release]
 debug = 1

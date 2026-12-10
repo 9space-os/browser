@@ -27,7 +27,8 @@ From the feasibility study (2026-11-16/17), now on a Servo nightly. Log of the w
   its archive; `crates/` is made from them. The crates.io crates the browser changes are
   the Rust toolchain's, as all of 9space's (`toolchain/rust`: `patches/crates`, `crates/`,
   its `cargo-plan9.toml`, which the build takes beside `cargo-browser.toml`).
-- `webfs-rs/`: our own (MIT).
+- `webfs-rs/`: our own (MIT); 9P from the tree's crate `sys/src/rust/plan9/ninep`, pipes and
+  mounts from p9win, both by [patch] entries (`scripts/cargo-env.sh`).
 - `tests/`: the guest tests (`tests/guest.sh` on the host: QEMU with venus, one guest at a
   time; `lib.rc`: the GPU driver only if none serves, webfs-rs on `/mnt/web` in a private
   name space; `realweb.rc` the real sites, `shell.rc` servoshell in wsys, the checks

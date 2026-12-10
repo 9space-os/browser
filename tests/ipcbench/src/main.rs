@@ -16,9 +16,6 @@
 //        ipcbench peer PREFIX VARIANT NCH        (the second process, started by the first)
 //        ipcbench srv PREFIX                     (the 9P server, started by the first)
 
-#[path = "../../../webfs-rs/src/ninep.rs"]
-mod ninep;
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
@@ -377,20 +374,14 @@ fn srv(prefix: &str) {
         pipes: 0,
     };
     println!("ready");
-    let mut buf: Vec<u8> = Vec::new();
+    let mut frames = ninep::Frames::new(MSIZE as usize);
     let mut rd = vec![0u8; MSIZE as usize + 64];
     loop {
         let n = match ours.read(&mut rd) {
             Ok(0) | Err(_) => return,
             Ok(n) => n,
         };
-        buf.extend_from_slice(&rd[..n]);
-        while buf.len() >= 4 {
-            let size = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
-            if size < 7 || buf.len() < size {
-                break;
-            }
-            let m: Vec<u8> = buf.drain(..size).collect();
+        for m in frames.push(&rd[..n]).unwrap_or_else(|e| die("srv", e)) {
             match ninep::parse(&m) {
                 Some((tag, t)) => s.handle(tag, t),
                 None => die("srv", "bad 9P message"),

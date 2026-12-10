@@ -26,8 +26,6 @@
 //   only posts: the caller mounts it in its own name space and removes the post, and
 //   the server ends with the last mount (/rc/bin/browser does that)
 
-mod ninep;
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1101,39 +1099,31 @@ fn main() {
         pending: Arc::new(Mutex::new(HashMap::new())),
     };
 
-    // the reader: 9P messages assembled by their size field. A pipe keeps a write whole
-    // only up to 64 KiB (qio's Maxatomic), and a Twrite of a full iounit is bigger: it
-    // comes in two reads.
+    // the reader: 9P messages whole by their size field (ninep's Frames: a pipe keeps a
+    // write whole only up to 64 KiB, qio's Maxatomic, and a Twrite of a full iounit is
+    // bigger: it comes in two reads). A size out of 9P's bounds: the line is out of step,
+    // the server ends (as the kernel's devmnt would hang up).
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
     std::thread::spawn(move || {
         let mut buf = vec![0u8; MSIZE as usize + 64];
-        let mut acc: Vec<u8> = Vec::new();
+        let mut frames = ninep::Frames::new(MSIZE as usize);
         'read: loop {
             match input.read(&mut buf) {
                 Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    acc.extend_from_slice(&buf[..n]);
-                    while acc.len() >= 4 {
-                        let size = u32::from_le_bytes([acc[0], acc[1], acc[2], acc[3]]) as usize;
-                        if size < 7 || size > MSIZE as usize {
-                            // not 9P: hand it on as it is (the server says "bad 9P message")
-                            let m = std::mem::take(&mut acc);
+                Ok(n) => match frames.push(&buf[..n]) {
+                    Ok(ms) => {
+                        for m in ms {
                             MSGIN.fetch_add(1, Relaxed);
                             if tx.send(m).is_err() {
                                 break 'read;
                             }
-                            break;
-                        }
-                        if acc.len() < size {
-                            break;
-                        }
-                        let m: Vec<u8> = acc.drain(..size).collect();
-                        MSGIN.fetch_add(1, Relaxed);
-                        if tx.send(m).is_err() {
-                            break 'read;
                         }
                     }
-                }
+                    Err(e) => {
+                        eprintln!("webfs-rs: {e}");
+                        break;
+                    }
+                },
             }
         }
     });

@@ -256,7 +256,7 @@ hybrid (9P only to hand out pipes: connects/s). Each at 64 B, 1 KiB, 32 KiB (msg
 reaches >= 50 % of the pipe at 1 KiB round trips and enough MB/s for a 60 fps page's
 display lists; else the hybrid. The user decides with the numbers (QEMU, the X1).
 
-### To do: one ninep crate (the user's rule "modular", dist 17e5c29)
+### Done: one ninep crate (the user's rule "modular", dist 17e5c29; done 2026-12-10)
 
 Code used in more than one place lives once. webfs-rs' `src/ninep.rs` is a copy of the
 tree's ui (`sys/src/cmd/ui/src/ninep.rs`); tests/ipcbench takes webfs-rs' file by
@@ -1076,3 +1076,17 @@ click after it works. input 8/8. A trap on the way: an apostrophe in the window 
 echo line ("scrollbar's") opened an rc quote, the script ended at a syntax error before the
 drag, and every press after it was missing; the test now prints wsys' log (the steps and
 the script's errors).
+
+### webfs-rs and ipcbench on the tree's ninep crate (2026-12-10)
+
+webfs-rs' `src/ninep.rs` (a copy of the ui's 9P code) is gone: webfs-rs and tests/ipcbench
+depend on `ninep = "0.1"`, the tree's `sys/src/rust/plan9/ninep` (its master), by a [patch]
+entry that scripts/cargo-env.sh passes to cargo as a --config value made from TREE (no
+generated file). Both take whole messages by the crate's Frames instead of their own
+assembly; a size out of bounds now ends webfs-rs (the line is out of step) instead of
+handing the bytes on as a message. From the crate they also get the Rerror text cut to
+ERRMAX and Twalks of more than MAXWELEM names refused. The locks: only ninep added
+(webfs-rs; ipcbench's lock also had stale patch.unused entries, renewed). Guest: webfskind
+4/4, webfsbig 3/3, webfsstart ok (alone: run after webfskind and webfsbig it counts their
+webfs-rs procs too), idb 11/11, ipcbench direct/hybrid/pipe as before, relay hangs as
+known (above, 2026-11-20).

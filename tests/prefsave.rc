@@ -1,0 +1,61 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/prefsave.rc: preferences changed while servoshell runs (servo:config's
+# navigator.servo.set*Preference) are written back to $home/lib/servo/prefs.json and
+# read at the next start; one set back to its default leaves the file, an entry the
+# user wrote stays.  servoshell runs twice in a window of wsys on servo:config, a
+# userscript (--userscripts) makes the changes; its lines "prefsave: ..." go to the log.
+# Lines "prefsave: ..." and "prefs.json: ..." for the host.
+rfork ne
+tests=`{basename -d $0}
+. $tests/lib.rc
+gpu
+bind -a '#i' /dev
+bind -a '#m' /dev
+cfg=$home/lib/servo
+mkdir -p $cfg
+# the user's own file kept aside, put back at the end
+if(test -e $cfg/prefs.json) mv $cfg/prefs.json $cfg/prefs.json.prefsave
+# an entry of the user's, at its default: not servoshell's to take out
+echo '{ "dom_serviceworker_enabled": false }' >$cfg/prefs.json
+mkdir -p /tmp/us1 /tmp/us2
+cat >/tmp/us1/set.js <<'!'
+if (location.href.startsWith("servo:config")) {
+  console.log("prefsave: start webgpu " + navigator.servo.getBoolPreference("dom_webgpu_enabled") +
+    " history " + navigator.servo.getIntPreference("session_history_max_length"));
+  navigator.servo.setBoolPreference("dom_webgpu_enabled", true);
+  navigator.servo.setIntPreference("session_history_max_length", 5);
+  console.log("prefsave: set");
+}
+!
+cat >/tmp/us2/reset.js <<'!'
+if (location.href.startsWith("servo:config")) {
+  console.log("prefsave: start webgpu " + navigator.servo.getBoolPreference("dom_webgpu_enabled") +
+    " history " + navigator.servo.getIntPreference("session_history_max_length"));
+  navigator.servo.setBoolPreference("dom_webgpu_enabled", false);
+  console.log("prefsave: reset");
+}
+!
+# wsys' script: servoshell on servo:config with the userscripts of $1, ended once its
+# log has "prefsave: $2" (rc's here documents have no escapes: a quoted one, the
+# values as arguments)
+cat >/tmp/pswin.rc <<'!'
+#!/bin/rc
+window -r 0 0 1024 700 'rc -c ''servoresources='$tests'/resources '$tests'/servoshell --userscripts '$1' servo:config >/tmp/ps.log >[2=1]'''
+n=0
+while(! grep -s '^prefsave: '$2 /tmp/ps.log && test $n -lt 600){ sleep 0.1; n=`{echo $n+1 | hoc} }
+for(p in `{ps | awk '$NF == "servoshell" {print $2}'}) echo kill >/proc/$p/note
+sleep 1
+!
+chmod +x /tmp/pswin.rc
+fn run { # userscripts directory, the line that ends it
+	rm -f /tmp/ps.log
+	wsys -p -x -i '/tmp/pswin.rc '$1' '$2 >/tmp/wsys.log >[2=1]
+	grep '^prefsave: ' /tmp/ps.log
+	sed 's/^/prefs.json: /' $cfg/prefs.json
+}
+run /tmp/us1 set
+run /tmp/us2 reset
+rm -f $cfg/prefs.json
+if(test -e $cfg/prefs.json.prefsave) mv $cfg/prefs.json.prefsave $cfg/prefs.json
+echo prefsave: done

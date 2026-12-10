@@ -1,0 +1,193 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 10 Dec 2026 09:53:50 +0100
+Subject: [PATCH] servoshell: preferences changed while running written back to
+ prefs.json
+
+servo:config and servo:preferences (navigator.servo.set*Preference) changed a
+preference for the running process only; the next start had the old value.
+servoshell now writes such changes into prefs.json in its config directory
+(as about:config in other browsers): an observer of the preferences, added
+after Servo is built; a value set back to its default leaves the file,
+entries written by hand stay, the file is replaced through a new one.  Not
+written: servoshell's own experimental-features switch, and runs WebDriver
+drives (no file then).
+---
+ ports/servoshell/desktop/app.rs       |  5 ++
+ ports/servoshell/prefs.rs             | 91 +++++++++++++++++++++++++++
+ ports/servoshell/running_app_state.rs |  9 ++-
+ 3 files changed, 102 insertions(+), 3 deletions(-)
+
+diff --git a/ports/servoshell/desktop/app.rs b/ports/servoshell/desktop/app.rs
+index 525003222a710cff6f02161ef0305fc30195dba4..4894542c015787095e7e1e24ce4d4593337c577b 100644
+--- a/ports/servoshell/desktop/app.rs
++++ b/ports/servoshell/desktop/app.rs
+@@ -89,6 +89,11 @@ impl App {
+         let url = self.initial_url.as_url().clone();
+ 
+         let servo = servo_builder.build();
++        // changes made while running (servo:config) go back into the user's prefs.json;
++        // after build, whose own setting of the preferences is not a change
++        if let Some(path) = &self.servoshell_preferences.user_prefs_file {
++            servo::prefs::add_observer(Box::new(crate::prefs::UserPrefsSaver::new(path.clone())));
++        }
+         let platform_window = self.create_platform_window(url, active_event_loop);
+ 
+         #[cfg(feature = "webxr")]
+diff --git a/ports/servoshell/prefs.rs b/ports/servoshell/prefs.rs
+index 209b3c0310096f06725fb10afe120ba538fb3105..d85c9b88310f7263f9f68b63e30f7d50d364af44 100644
+--- a/ports/servoshell/prefs.rs
++++ b/ports/servoshell/prefs.rs
+@@ -9,6 +9,8 @@ use std::fs::{self, read_to_string};
+ use std::path::{Path, PathBuf};
+ use std::rc::Rc;
+ use std::str::FromStr;
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicBool, Ordering};
+ #[cfg(any(target_os = "android", target_env = "ohos"))]
+ use std::sync::OnceLock;
+ use std::{env, fmt};
+@@ -22,6 +24,7 @@ use servo::{
+     DeviceIndependentPixel, DiagnosticsLogging, DiagnosticsLoggingOption, Opts, OutputOptions,
+     PrefValue, Preferences,
+ };
++use servo::prefs::PreferencesObserver;
+ use url::Url;
+ 
+ use crate::VERSION;
+@@ -101,6 +104,10 @@ pub(crate) struct ServoShellPreferences {
+     pub webdriver_port: Cell<Option<u16>>,
+     /// Whether the CLI option to enable experimental prefs was present at startup.
+     pub experimental_preferences_enabled: bool,
++    /// The user's preferences file (`prefs.json` in the config directory), where changes
++    /// made while running (servo:config, servo:preferences) are written back; `None` when
++    /// there is no config directory or WebDriver drives this run.
++    pub user_prefs_file: Option<PathBuf>,
+     /// Log filter given in the `log_filter` spec as a String, if any.
+     /// If a filter is passed, the logger should adjust accordingly.
+     #[cfg(target_env = "ohos")]
+@@ -137,6 +144,7 @@ impl Default for ServoShellPreferences {
+             #[cfg(target_env = "ohos")]
+             log_to_file: false,
+             experimental_preferences_enabled: false,
++            user_prefs_file: None,
+             memory_output: false,
+         }
+     }
+@@ -214,6 +222,85 @@ fn get_preferences(prefs_files: &[PathBuf], config_dir: &Option<PathBuf>) -> Pre
+     preferences
+ }
+ 
++/// While set, runtime preference changes are not written to the user's preferences file:
++/// servoshell's own switches (the experimental features) are not the user's choices.
++static USER_PREFS_PAUSED: AtomicBool = AtomicBool::new(false);
++
++/// Run `f` without writing the preference changes it makes to the user's preferences file.
++pub(crate) fn without_saving_user_prefs<R>(f: impl FnOnce() -> R) -> R {
++    let was = USER_PREFS_PAUSED.swap(true, Ordering::SeqCst);
++    let result = f();
++    USER_PREFS_PAUSED.store(was, Ordering::SeqCst);
++    result
++}
++
++/// Writes preference changes made while running (servo:config, servo:preferences) back to
++/// the user's preferences file, as `about:config` does in other browsers: a changed value is
++/// put in, one set back to its default taken out; the file's other entries stay.
++pub(crate) struct UserPrefsSaver {
++    path: PathBuf,
++    lock: Mutex<()>,
++}
++
++impl UserPrefsSaver {
++    pub(crate) fn new(path: PathBuf) -> Self {
++        Self {
++            path,
++            lock: Mutex::new(()),
++        }
++    }
++
++    fn save(&self, changes: &[(&'static str, PrefValue)]) -> Result<(), String> {
++        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
++        let mut map = match read_to_string(&self.path) {
++            Ok(text) => match serde_json::from_str::<Value>(&text) {
++                Ok(Value::Object(map)) => map,
++                // not ours to overwrite: the user fixes it by hand
++                _ => return Err("not a JSON object, left as it is".into()),
++            },
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
++            Err(e) => return Err(e.to_string()),
++        };
++        let defaults = Preferences::default();
++        for (name, value) in changes {
++            if *value == defaults.get_value(name) {
++                map.remove(*name);
++            } else {
++                map.insert((*name).to_owned(), pref_to_json(value));
++            }
++        }
++        let text = serde_json::to_string_pretty(&Value::Object(map)).map_err(|e| e.to_string())?;
++        let tmp = self.path.with_extension("json.new");
++        fs::write(&tmp, text + "\n").map_err(|e| e.to_string())?;
++        fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
++    }
++}
++
++impl PreferencesObserver for UserPrefsSaver {
++    fn prefs_changed(&self, changes: &[(&'static str, PrefValue)]) {
++        if USER_PREFS_PAUSED.load(Ordering::SeqCst) {
++            return;
++        }
++        if let Err(e) = self.save(changes) {
++            warn!("Could not save preferences to {}: {e}", self.path.display());
++        }
++    }
++}
++
++/// A preference's value as the preferences file has it (the inverse of reading it)
++fn pref_to_json(value: &PrefValue) -> Value {
++    match value {
++        PrefValue::Float(f) => serde_json::Number::from_f64(*f)
++            .map(Value::Number)
++            .unwrap_or(Value::Null),
++        PrefValue::Int(i) => Value::from(*i),
++        PrefValue::UInt(u) => Value::from(*u),
++        PrefValue::Str(s) => Value::String(s.clone()),
++        PrefValue::Bool(b) => Value::Bool(*b),
++        PrefValue::Array(a) => Value::Array(a.iter().map(pref_to_json).collect()),
++    }
++}
++
+ fn read_prefs_file<P: AsRef<Path>>(path: P) -> HashMap<String, PrefValue> {
+     read_prefs_map(&read_to_string(path).expect("Error opening user prefs"))
+ }
+@@ -749,6 +836,10 @@ fn parse_arguments_helper(args_without_binary: Args) -> ArgumentParsingResult {
+         userscripts_directory: cmd_args.userscripts,
+         user_stylesheets: cmd_args.user_stylesheet,
+         experimental_preferences_enabled: cmd_args.enable_experimental_web_platform_features,
++        user_prefs_file: config_directory
++            .as_ref()
++            .filter(|_| cmd_args.webdriver_port.is_none())
++            .map(|dir| dir.join("prefs.json")),
+         #[cfg(target_env = "ohos")]
+         log_filter: cmd_args.log_filter.or_else(|| {
+             (!preferences.log_filter.is_empty()).then(|| preferences.log_filter.clone())
+diff --git a/ports/servoshell/running_app_state.rs b/ports/servoshell/running_app_state.rs
+index d89272711b0b5dc9c29084df086b258d86fc44d6..3dd86d5d354d5f943190368bbd1d0a8b29f8a2b7 100644
+--- a/ports/servoshell/running_app_state.rs
++++ b/ports/servoshell/running_app_state.rs
+@@ -423,9 +423,12 @@ impl RunningAppState {
+         if old_value == new_value {
+             return;
+         }
+-        for pref in EXPERIMENTAL_PREFS {
+-            self.servo.set_preference(pref, PrefValue::Bool(new_value));
+-        }
++        // servoshell's switch, not a preference the user set: not saved in prefs.json
++        crate::prefs::without_saving_user_prefs(|| {
++            for pref in EXPERIMENTAL_PREFS {
++                self.servo.set_preference(pref, PrefValue::Bool(new_value));
++            }
++        });
+     }
+ 
+     /// Close any [`ServoShellWindow`] that doesn't have an open [`WebView`].

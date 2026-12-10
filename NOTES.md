@@ -1028,3 +1028,20 @@ localStorage no longer dominates. What is left: each start's two new registries 
 temporary directory (about 1 s, tests/loadtime.rc) and the storage's other writes; next
 step a DataDirectory that outlives the run, or one on ramfs (/tmp in the guest is the
 root's ufs over 9P).
+
+### Preferences kept: servo:config writes prefs.json (2026-12-10)
+
+servoshell has `servo:config` (every preference, as `about:config`) and `servo:preferences`,
+but a change there held only for the running process (navigator.servo.set*Preference →
+prefs::set); only `$home/lib/servo/prefs.json`, read at start, kept one. servo 0035: an
+observer of the preferences (servo_config's add_observer, added after Servo is built, so
+the start's own setting is not a change) writes each change into prefs.json: a value set
+back to its default leaves the file, entries written by hand stay, the file is replaced
+through prefs.json.new; a file that is not a JSON object is left alone (a warning).
+Not written: servoshell's experimental-features switch (without_saving_user_prefs) and runs
+under WebDriver (no file then). tests/prefsave.rc (guest, venus): servoshell twice on
+servo:config with a userscript; run 1 reads the defaults (webgpu false, history 3) and sets
+webgpu true and history 5, both in the file; run 2 starts with them (true, 5) and sets
+webgpu false, which leaves the file; the hand-written dom_serviceworker_enabled stays.
+browser(1) says so. The same build has the tree's plan9win.c fix (3515c9c56: a window wsys
+moved showed its content wrong until resized; tree MEMORY.md 2026-12-10).

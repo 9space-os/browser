@@ -1056,3 +1056,12 @@ error instead of a panic). servo 0036: the cache storage and IndexedDB threads e
 and are waited for, then the client storage threads (the script threads are joined before
 that, so their aborts are queued ahead of the exit). realweb with tagesschau.de 5 times:
 no such line (CACHE/../exitorder-guest.log); tests/idb.rc 11/11.
+
+### The "rendering context" step measured again: closed (2026-12-10)
+
+The 0.34 s of servoshot's "rendering context" (open since 2026-12-01) is gone with the
+shader cache fix of 2026-12-02 (tree 39b7d2889). servoshot on about:blank in the guest
+(venus), servo 0036's build: the first start after boot 245 ms, then 63-66 ms; with
+MESA_SHADER_CACHE_DISABLE=true 41-47 ms. So the cache costs about 20 ms a start (opening
+its index and parts in $home/lib/mesa on the root's ufs over 9P), the rest is surfman's
+EGL and zink on venus; 0.04 s was the figure of 2026-11-21.

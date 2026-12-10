@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 10 Dec 2026 10:17:35 +0100
+Subject: [PATCH] constellation: the client storage threads exit after the
+ cache storage and IndexedDB threads
+
+At shutdown the constellation told the client storage threads to exit
+first; the IndexedDB threads, still working off the aborts of the pages
+closed at the exit (a first upgrade aborted deletes its placeholder
+database through client storage), found them gone: "Failed to delete
+database" (with 9space's 0030; a panic upstream).  The cache storage
+threads ask them too.  Now those exit first and are waited for, then the
+client storage threads; the script threads are joined before, so their
+messages are queued ahead of the exit.
+---
+ components/constellation/constellation.rs | 59 ++++++++++++-----------
+ 1 file changed, 32 insertions(+), 27 deletions(-)
+
+diff --git a/components/constellation/constellation.rs b/components/constellation/constellation.rs
+index 4f20c3692230e83bf3787e303288d2dcb095a557..0dcbbbfbe601bd83524384660e2dddc257102e3f 100644
+--- a/components/constellation/constellation.rs
++++ b/components/constellation/constellation.rs
+@@ -3100,21 +3100,6 @@ where
+             }
+         }
+ 
+-        debug!("Exiting public client storage thread.");
+-        if let Err(e) = generic_channel::GenericSend::send(
+-            &self.public_storage_threads,
+-            ClientStorageThreadMessage::Exit(public_client_storage_generic_sender),
+-        ) {
+-            warn!("Exit public client storage thread failed ({})", e);
+-        }
+-        debug!("Exiting private client storage thread.");
+-        if let Err(e) = generic_channel::GenericSend::send(
+-            &self.private_storage_threads,
+-            ClientStorageThreadMessage::Exit(private_client_storage_generic_sender),
+-        ) {
+-            warn!("Exit private client storage thread failed ({})", e);
+-        }
+-
+         debug!("Exiting public cache storage thread.");
+         if let Err(e) = generic_channel::GenericSend::send(
+             &self.public_storage_threads,
+@@ -3150,6 +3135,38 @@ where
+             warn!("Exit private indexeddb thread failed ({})", e);
+         }
+ 
++        // 9space: the client storage threads last of the storage threads, once the cache
++        // storage and IndexedDB threads are gone: those ask them to the end (an upgrade
++        // aborted by a page closing at the exit deletes its database there), and found
++        // them gone ("Failed to delete database")
++        if let Err(e) = private_cache_storage_generic_receiver.recv() {
++            warn!("Exit private cache storage thread failed ({:?})", e);
++        }
++        if let Err(e) = public_cache_storage_generic_receiver.recv() {
++            warn!("Exit public cache storage thread failed ({:?})", e);
++        }
++        if let Err(e) = public_indexeddb_ipc_receiver.recv() {
++            warn!("Exit public indexeddb thread failed ({:?})", e);
++        }
++        if let Err(e) = private_indexeddb_ipc_receiver.recv() {
++            warn!("Exit private indexeddb thread failed ({:?})", e);
++        }
++
++        debug!("Exiting public client storage thread.");
++        if let Err(e) = generic_channel::GenericSend::send(
++            &self.public_storage_threads,
++            ClientStorageThreadMessage::Exit(public_client_storage_generic_sender),
++        ) {
++            warn!("Exit public client storage thread failed ({})", e);
++        }
++        debug!("Exiting private client storage thread.");
++        if let Err(e) = generic_channel::GenericSend::send(
++            &self.private_storage_threads,
++            ClientStorageThreadMessage::Exit(private_client_storage_generic_sender),
++        ) {
++            warn!("Exit private client storage thread failed ({})", e);
++        }
++
+         debug!("Exiting public web storage thread.");
+         if let Err(e) = generic_channel::GenericSend::send(
+             &self.public_storage_threads,
+@@ -3240,18 +3257,6 @@ where
+         if let Err(e) = private_client_storage_generic_receiver.recv() {
+             warn!("Exit private client storage thread failed ({:?})", e);
+         }
+-        if let Err(e) = private_cache_storage_generic_receiver.recv() {
+-            warn!("Exit private cache storage thread failed ({:?})", e);
+-        }
+-        if let Err(e) = public_cache_storage_generic_receiver.recv() {
+-            warn!("Exit public cache storage thread failed ({:?})", e);
+-        }
+-        if let Err(e) = public_indexeddb_ipc_receiver.recv() {
+-            warn!("Exit public indexeddb thread failed ({:?})", e);
+-        }
+-        if let Err(e) = private_indexeddb_ipc_receiver.recv() {
+-            warn!("Exit private indexeddb thread failed ({:?})", e);
+-        }
+         if let Err(e) = public_web_storage_generic_receiver.recv() {
+             warn!("Exit public web storage thread failed ({:?})", e);
+         }

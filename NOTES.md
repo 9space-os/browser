@@ -1045,3 +1045,14 @@ webgpu true and history 5, both in the file; run 2 starts with them (true, 5) an
 webgpu false, which leaves the file; the hand-written dom_serviceworker_enabled stays.
 browser(1) says so. The same build has the tree's plan9win.c fix (3515c9c56: a window wsys
 moved showed its content wrong until resized; tree MEMORY.md 2026-12-10).
+
+### "Failed to delete database" at the exit: the storage threads' order (2026-12-10)
+
+The "Failed to delete database" lines on Firebase sites (realweb, tagesschau.de, 4 of 5 runs on
+2026-12-08) came at servoshot's end: the pages closed at the exit abort IndexedDB's first
+upgrades, and an aborted first upgrade deletes its placeholder database through the client
+storage thread, which the constellation had told to exit first (patch 0030 made that an
+error instead of a panic). servo 0036: the cache storage and IndexedDB threads exit first
+and are waited for, then the client storage threads (the script threads are joined before
+that, so their aborts are queued ahead of the exit). realweb with tagesschau.de 5 times:
+no such line (CACHE/../exitorder-guest.log); tests/idb.rc 11/11.

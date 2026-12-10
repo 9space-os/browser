@@ -3,7 +3,10 @@
 # scripts/cd-files.sh DEST [OBJTYPE]: the browser's files for an install CD (the tree's
 # sys/src/build/host/guest/stage-dist.sh, BROWSER=1; dist/bin/mkcd -browser) into DEST, its staged
 # root; one line a file on stdout, its path below DEST, for stage-dist's dir.list:
-#   /$objtype/bin/servoshell, /$objtype/bin/webfs-rs   out/$objtype (./build.sh)
+#   /$objtype/bin/servoshell                           out/$objtype-production (PROFILE=production
+#                                                      ./build.sh servoshell: LTO, 20 % smaller,
+#                                                      as fast; NOTES.md 2026-12-10)
+#   /$objtype/bin/webfs-rs                             out/$objtype (./build.sh webfs-rs)
 #   /rc/bin/browser                                    plan9/browser.rc (browser(1))
 #   /sys/lib/browser/LICENSES.md                       this part's licences
 #   /sys/lib/browser/LICENSE.MPL-2.0                   Servo's LICENSE: the MPL's text
@@ -23,20 +26,24 @@ unset DIST
 D=${1:?usage: scripts/cd-files.sh DEST [OBJTYPE]}
 A=${2:-amd64}
 O=$TOP/out/$A
-for p in servoshell webfs-rs; do
-	[ -x "$O/$p" ] || { echo "cd-files: no $O/$p (./build.sh $p)" >&2; exit 1; }
-done
+P=$TOP/out/$A-production
+[ -x "$P/servoshell" ] || { echo "cd-files: no $P/servoshell (PROFILE=production ./build.sh servoshell)" >&2; exit 1; }
+[ -x "$O/webfs-rs" ] || { echo "cd-files: no $O/webfs-rs (./build.sh webfs-rs)" >&2; exit 1; }
+# a release servoshell built after the production one: the sources changed since, the
+# production build is stale
+[ ! "$O/servoshell" -nt "$P/servoshell" ] ||
+	{ echo "cd-files: $P/servoshell is older than $O/servoshell: PROFILE=production ./build.sh servoshell" >&2; exit 1; }
 mkdir -p "$D/$A/bin" "$D/rc/bin" "$D/sys/lib/browser"
-for p in servoshell webfs-rs; do
-	install -m 775 "$O/$p" "$D/$A/bin/$p"
-	echo "/$A/bin/$p"
-done
+install -m 775 "$P/servoshell" "$D/$A/bin/servoshell"
+echo "/$A/bin/servoshell"
+install -m 775 "$O/webfs-rs" "$D/$A/bin/webfs-rs"
+echo "/$A/bin/webfs-rs"
 install -m 775 "$TOP/plan9/browser.rc" "$D/rc/bin/browser"
 echo /rc/bin/browser
 L=$D/sys/lib/browser
 install -m 664 "$TOP/LICENSES.md" "$L/LICENSES.md"
 install -m 664 "$TOP/servo/LICENSE" "$L/LICENSE.MPL-2.0"
-(cd "$O" && md5sum servoshell webfs-rs) > "$L/md5sum.txt"
+{ (cd "$P" && md5sum servoshell); (cd "$O" && md5sum webfs-rs); } > "$L/md5sum.txt"
 # the source offer: the archives (sources.txt, their sha256 and URL from the distribution's
 # distfiles.list), the commits of this part and the Rust toolchain (their patch series)
 rev(){ git -C "$1" rev-parse HEAD 2>/dev/null || echo unknown; }

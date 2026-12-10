@@ -69,6 +69,7 @@ goes into webfs(4) itself when webfs-rs becomes the tree's webfs.
 
     ./fetch.sh      # network, once: archives (checked), servo/ mozjs/, prepare.sh, cargo vendor
     ./build.sh      # offline: servoshot, servoshell, webfs-rs into out/amd64 (JOBS=8, nice -n 19)
+    PROFILE=production ./build.sh servoshell   # the CD's: out/amd64-production (LTO)
 
 Needs the tree built for amd64 (`TREE`), the gcc cross compiler (`GCC_DIR`), and the
 Rust toolchain (`RUST_DIR`: its stage1 rustc and `cargo-plan9.toml`); cargo itself is

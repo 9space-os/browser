@@ -175,7 +175,7 @@ mozjs (mozjs/) and stylo's git source (patches/crates/stylo-<commit>.patch, crat
 - Checked before the toolchain's commit: Servo resolves `--locked` with the toolchain's
   new config and a cargo-browser.toml of mozjs and stylo; its Cargo.lock unchanged.
 
-### Open: the `production` profile for the CD (the user, 2026-11-20)
+### The `production` profile for the CD (the user, 2026-11-20; done 2026-12-10, below)
 
 The CD's build is to use Servo's `production` profile (servo/Cargo.toml: inherits
 `release`, `lto = true`, `codegen-units = 1`, `opt-level = "s"`). Once servoshell works:
@@ -1090,3 +1090,23 @@ ERRMAX and Twalks of more than MAXWELEM names refused. The locks: only ninep add
 4/4, webfsbig 3/3, webfsstart ok (alone: run after webfskind and webfsbig it counts their
 webfs-rs procs too), idb 11/11, ipcbench direct/hybrid/pipe as before, relay hangs as
 known (above, 2026-11-20).
+
+### The CD's servoshell: Servo's `production` profile (2026-12-10)
+
+The user's decision of 2026-11-20, once measured: build.sh's PROFILE (default release)
+builds another cargo profile into out/amd64-PROFILE (logs/build-PKG-PROFILE.log);
+`production` is servo/Cargo.toml's (release with fat LTO, one codegen unit, opt-level s).
+
+| | release | production |
+|---|---|---|
+| servoshell (stripped) | 160.2 MB | 127.1 MB (-21 %) |
+| servoshot (stripped) | 151.6 MB | 121.5 MB (-20 %) |
+| build, both, from scratch | 21.5 min (2026-11-20) | 37 min (servoshell 19, servoshot 18: its own LTO) |
+| realweb, 3 rounds A/B, mean s (median) | 3.52 (3.89) | 3.63 (3.82) |
+
+(A/B: tests/ab.sh, CACHE/browser/runs/ab-20261210-1353; per page within each other's
+spread, heise's production mean carries one 12.9 s load.) As fast, a fifth smaller: the CD
+takes servoshell from out/amd64-production (scripts/cd-files.sh; it refuses one older than
+out/amd64's, a stale build), webfs-rs stays release (its own workspace, 5 MB). Development
+stays on release: production's LTO links each change for about 18 min. tests/guest.sh
+takes PROFILE too: PROFILE=production prefsave and input (8/8) passed.

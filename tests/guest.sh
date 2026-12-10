@@ -12,6 +12,8 @@
 #   MEM (default 4096): the guest's memory in MB
 #   QEMU_DEBUG: more QEMU options, e.g. a QMP socket and a second serial line for
 #   sys/src/build/host/debug/qemu-ctl.py (the tree's "Debugging a hung guest")
+#   PROFILE (default release): servoshot and servoshell from build.sh's out/amd64-PROFILE
+#   (production: the CD's servoshell); webfs-rs and the rest from out/amd64
 #   GUEST_TIMEOUT (default 5400): seconds for the whole guest (the toolchain's
 #   guest.sh: 600 without it, too short for realweb; the log only comes at the end)
 set -e
@@ -29,8 +31,9 @@ fi
 ls /dev/dri/renderD* > /dev/null 2>&1 ||
 	{ echo "guest: no render node on the host (/dev/dri/renderD*): the GPU is elsewhere (vfio-pci?)" >&2; exit 3; }
 O=$TOP/out/amd64
-for p in servoshot servoshell webfs-rs; do
-	[ -x "$O/$p" ] || { echo "guest: no $O/$p (./build.sh)" >&2; exit 1; }
+case ${PROFILE:-release} in release) S=$O ;; *) S=$O-$PROFILE ;; esac
+for f in "$S/servoshot" "$S/servoshell" "$O/webfs-rs"; do
+	[ -x "$f" ] || { echo "guest: no $f (./build.sh)" >&2; exit 1; }
 done
 ca=$(awk -F'\t' '$1 ~ /^cacert-.*\.pem$/ {print $1}' "$DIST/distfiles.list" | sort | tail -1)
 [ -s "$DISTFILES/$ca" ] || { echo "guest: no $DISTFILES/$ca (dist/bin/fetch)" >&2; exit 1; }
@@ -40,7 +43,7 @@ export QEMU_EXTRA="-vga none -display egl-headless -device virtio-gpu-gl-pci,blo
 # /tests/browser.rc: the CD's /rc/bin/browser (plan9/browser.rc); /tests/resources:
 # servoshell's (the CD's /sys/lib/browser/resources, cd-files.sh), for $servoresources;
 # /tests/timezone: the tree's /adm/timezone (the guest has only its local), for locale.rc
-files=("$O/servoshot" "$O/servoshell" "$O/webfs-rs" "$TOP"/tests/*.rc "$TOP"/tests/*.list "$TOP/plan9/browser.rc")
+files=("$S/servoshot" "$S/servoshell" "$O/webfs-rs" "$TOP"/tests/*.rc "$TOP"/tests/*.list "$TOP/plan9/browser.rc")
 [ -x "$O/ipcbench" ] && files+=("$O/ipcbench")	# ./build.sh ipcbench
 [ -x "$O/procdump" ] && files+=("$O/procdump")	# ./build.sh procdump (realweb's watchdog)
 # earlier builds kept for negative checks (programme.before): taken along when there

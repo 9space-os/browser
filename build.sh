@@ -13,6 +13,9 @@
 # out/amd64): a dump's addresses are named with the very build that ran
 # (tests/symbolize.py).
 #   JOBS (default 8): cargo's -j; the build runs under nice -n 19
+#   PROFILE (default release): cargo's profile; another one (production: servo/Cargo.toml's,
+#   LTO, one codegen unit, opt-level s) puts its programs in out/amd64-PROFILE and its
+#   logs in logs/build-PKG-PROFILE.log, so that out/amd64 (the CD's) stays release's
 set -e
 TOP=$(cd -P "$(dirname "$0")" && pwd -P)
 . "$TOP/scripts/9space-paths.sh"	# TREE, GCC_DIR, RUST_DIR, CACHE, ... (paths.env)
@@ -70,8 +73,11 @@ export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR_x86_64_unknown_plan9=$pc PKG_C
 . "$TREE/sys/src/build/step/cargorelink.sh"
 cargostd "$CARGO_TARGET_DIR" $T
 vendored=(--config "$TOP/cargo-vendored.toml")
-build=(build --release --frozen --target $T -j "${JOBS:-8}")
-mkdir -p out/$objtype logs
+prof=${PROFILE:-release}
+case $prof in release) sfx= ;; *) sfx=-$prof ;; esac
+build=(build --profile "$prof" --frozen --target $T -j "${JOBS:-8}")
+O=out/$objtype$sfx
+mkdir -p $O logs
 for p in $pkgs; do
 	case $p in
 	servoshot)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path servo/Cargo.toml -p servoshot) ;;
@@ -88,13 +94,13 @@ for p in $pkgs; do
 	# cargo has no fingerprint of the tree's static libraries (surfman's and wgpu-hal's
 	# #[link(name = "vulkan")], APE's): a program older than one of them is linked again
 	# (the tree's sys/src/build/step/cargorelink.sh, as its cargo.sh)
-	cargorelink "$CARGO_TARGET_DIR/$T/release" "$TREE/$objtype/lib.gcc" "$p"
-	echo "build: $p (logs/build-$p.log)"
-	nice -n 19 cargo "${cfg[@]}" "${vendored[@]}" "${build[@]}" "${args[@]}" > logs/build-$p.log 2>&1 ||
-		{ tail -30 logs/build-$p.log; echo "build: $p failed" >&2; exit 1; }
-	$X-strip -o out/$objtype/$p "$CARGO_TARGET_DIR/$T/release/$p"
-	sum=$(md5sum < out/$objtype/$p | cut -d' ' -f1)
+	cargorelink "$CARGO_TARGET_DIR/$T/$prof" "$TREE/$objtype/lib.gcc" "$p"
+	echo "build: $p, profile $prof (logs/build-$p$sfx.log)"
+	nice -n 19 cargo "${cfg[@]}" "${vendored[@]}" "${build[@]}" "${args[@]}" > logs/build-$p$sfx.log 2>&1 ||
+		{ tail -30 logs/build-$p$sfx.log; echo "build: $p failed" >&2; exit 1; }
+	$X-strip -o $O/$p "$CARGO_TARGET_DIR/$T/$prof/$p"
+	sum=$(md5sum < $O/$p | cut -d' ' -f1)
 	mkdir -p "$CACHE/browser/debug/$sum"
-	cp "$CARGO_TARGET_DIR/$T/release/$p" "$CACHE/browser/debug/$sum/$p"
-	ls -l out/$objtype/$p
+	cp "$CARGO_TARGET_DIR/$T/$prof/$p" "$CACHE/browser/debug/$sum/$p"
+	ls -l $O/$p
 done

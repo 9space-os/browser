@@ -1119,7 +1119,20 @@ mprotect, decommitted by segfree and PROT_NONE again, and `writeProtectCode` is 
 Linux: code is never writable and executable at once (before: one RWX segment through
 segflush, writeProtectCode off). tests/wasm.rc 17/17 and features.rc as before in the guest.
 Open: wasm memories still bounds-checked against their length; guard pages (PROT_NONE
-past the memory) would allow SpiderMonkey's huge-memory mode.
+past the memory) would allow SpiderMonkey's huge-memory mode (done the same day, below).
 servo 0037: Cargo.lock lists the toolchain's plan9 patches of cranelift-jit, region and
 target-lexicon (Newspeak's JIT) as unused; scripts/lockcheck.py knows target-lexicon as
 host-only (cfg-expr pins =0.13.5 for build scripts).
+
+### wasm memories with guard regions; huge memory on (2026-12-11)
+The kernel's segprot over a whole segment sets the segment's own rights at no cost per page
+(tree 3a7fe3bbf). mozjs 0008: a wasm memory is still a segment of its own (segattach
+"memory"), now without access as a whole, its committed pages read and write of their own;
+commit is segprot, memory.discard segfree (it went through mmap MAP_FIXED, which APE ignores).
+Faults in the rest are the out-of-bounds traps (SIGSEGV with si_addr from the note). So
+upstream's layout again: huge memory for 32-bit memories (4 GiB + 32 MiB reserved, no bounds
+checks in code), the standard offset guard limit, memories with a maximum grow in place; the
+plan9 changes of 0006 to bounds checks and moving grows are gone, and with them the known
+deviation (a load reaching past the end read zeros). tests/wasm.rc 19/19 in the guest (new:
+loads reaching past the end before and after a grow trap); features.rc as before. Speed not
+measured. wasm stays amd64 only (no trap context for arm64 and riscv64 here yet).

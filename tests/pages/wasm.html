@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html><body><script>
-// tests/wasm.rc: WebAssembly on 9space (mozjs: traps through APE's notes, memories as segments)
+// tests/wasm.rc: WebAssembly on 9space (mozjs: traps through APE's notes, memories as segments
+// without access past their length: faults there are the out-of-bounds traps)
 var nfail = 0;
 function t(n, f, want){ var v; try { v = String(f()); } catch(e) { v = 'throws ' + e.constructor.name; }
   if(v == want) console.log('wasm ok ' + n); else { nfail++; console.log('wasm FAIL ' + n + ': ' + v + ', want ' + want); } }
@@ -14,17 +15,17 @@ t('store/load 8', () => { i.store(8, 1234); return i.load(8); }, '1234');
 t('load the last word', () => i.load(65532), '0');
 t('load at the length traps', () => i.load(65536), 'throws RuntimeError');
 t('load with offset past the end traps', () => i.loadoff(65500), 'throws RuntimeError');
+t('load reaching past the end traps', () => i.load(65533), 'throws RuntimeError');
 t('load at -1 traps', () => i.load(-1), 'throws RuntimeError');
 t('div by 0 traps', () => i.div(7, 0), 'throws RuntimeError');
 t('grow 1', () => i.grow(1), '1');
 t('load at the old length after grow', () => i.load(65536), '0');
 t('store/load the new last word', () => { i.store(131068, 99); return i.load(131068); }, '99');
 t('load at the new length traps', () => i.load(131072), 'throws RuntimeError');
+t('load reaching past the new end traps', () => i.load(131069), 'throws RuntimeError');
 t('grow past the maximum fails', () => i.grow(10), '-1');
 t('deep recursion', () => i.rec(0), 'throws InternalError');
 t('add after the traps', () => i.add(1, 1), '2');
-// known deviation on Plan 9: a load reaching past the end (65533, 4 bytes) reads zeros (no
-// trap; bounds checks test the index only without custom page sizes; the bytes are the memory's)
 console.log('wasm done ' + nfail + ' failed');
 document.title = 'done';
 </script></body></html>

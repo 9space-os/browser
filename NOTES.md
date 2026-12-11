@@ -1110,3 +1110,16 @@ takes servoshell from out/amd64-production (scripts/cd-files.sh; it refuses one 
 out/amd64's, a stale build), webfs-rs stays release (its own workspace, 5 MB). Development
 stays on release: production's LTO links each change for about 18 min. tests/guest.sh
 takes PROFILE too: PROFILE=production prefsave and input (8/8) passed.
+
+### W^X for SpiderMonkey's code: segprot (2026-12-11)
+9space's kernel has rights of single pages now (segprot(2), tree 986cb6908), and APE's
+mprotect sets them (PROT_NONE included, PROT_WRITE|PROT_EXEC refused). mozjs 0007: the
+JIT's executable memory (memfd, mapped shared) is reserved PROT_NONE, committed RW or RX by
+mprotect, decommitted by segfree and PROT_NONE again, and `writeProtectCode` is on as on
+Linux: code is never writable and executable at once (before: one RWX segment through
+segflush, writeProtectCode off). tests/wasm.rc 17/17 and features.rc as before in the guest.
+Open: wasm memories still bounds-checked against their length; guard pages (PROT_NONE
+past the memory) would allow SpiderMonkey's huge-memory mode.
+servo 0037: Cargo.lock lists the toolchain's plan9 patches of cranelift-jit, region and
+target-lexicon (Newspeak's JIT) as unused; scripts/lockcheck.py knows target-lexicon as
+host-only (cfg-expr pins =0.13.5 for build scripts).

@@ -17,6 +17,7 @@ import tomllib
 # name: why the registry's version is right
 HOST_ONLY = {
     "jobserver": "a build dependency of cc: runs on the host",
+    "target-lexicon": "cfg-expr's (=0.13.5), of system-deps: build scripts, run on the host",
 }
 
 

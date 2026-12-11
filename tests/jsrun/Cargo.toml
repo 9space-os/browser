@@ -1,0 +1,16 @@
+[package]
+name = "jsrun"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "SpiderMonkey alone (the mozjs crate, no Servo): runs JavaScript files with print and console.log (browser tests: the JIT and WebAssembly on every machine)"
+
+[dependencies]
+# the browser's mozjs (cargo-browser.toml's [patch]), with the features Servo takes and the JIT
+mozjs = { version = "=0.28.0", default-features = false, features = ["intl", "libz-sys", "jit"] }
+
+[profile.release]
+debug = 1
+
+[workspace]

@@ -9,13 +9,16 @@
 # on the host (they share CLI_DIR), and only after the coordinator's go.
 # usage: tests/guest.sh 'rc /tests/realweb.rc /tests/realweb-rep5.list' ...
 #   HOSTMEM (default 1G): venus' host-visible window (256M was too small for long pages)
-#   MEM (default 4096): the guest's memory in MB
+#   MEM (default 4096, arm64 and riscv64 2048): the guest's memory in MB
 #   QEMU_DEBUG: more QEMU options, e.g. a QMP socket and a second serial line for
 #   sys/src/build/host/debug/qemu-ctl.py (the tree's "Debugging a hung guest")
 #   PROFILE (default release): servoshot and servoshell from build.sh's out/amd64-PROFILE
 #   (production: the CD's servoshell); webfs-rs and the rest from out/amd64
 #   GUEST_TIMEOUT (default 5400): seconds for the whole guest (the toolchain's
 #   guest.sh: 600 without it, too short for realweb; the log only comes at the end)
+#   objtype (default amd64): arm64 or riscv64: a guest of that machine (emulated, no
+#   GPU) with out/$objtype's jsrun, the rc scripts and the pages only (Servo is
+#   amd64's alone): tests/guest.sh 'rc /tests/jswasm.rc'
 set -e
 TOP=$(cd -P "$(dirname "$0")/.." && pwd -P)
 . "$TOP/scripts/9space-paths.sh"	# RUST_DIR, DIST, DISTFILES, ... (paths.env)
@@ -25,6 +28,13 @@ TOP=$(cd -P "$(dirname "$0")/.." && pwd -P)
 if pgrep -f '^(/[^ ]*/)?qemu-system' > /dev/null; then
 	echo "guest: a QEMU runs already (pgrep -f '^qemu-system'): not started" >&2
 	exit 3
+fi
+if [ "${objtype:-amd64}" != amd64 ]; then
+	[ -x "$TOP/out/$objtype/jsrun" ] || { echo "guest: no $TOP/out/$objtype/jsrun (objtype=$objtype ./build.sh)" >&2; exit 1; }
+	# 2 GiB: arm64's guest (boot-cli.sh: virt with highmem=off) has no room for 4
+	export SMP=${SMP:-4} MEM=${MEM:-2048} CMDWAIT=${CMDWAIT:-6000} GUEST_TIMEOUT=${GUEST_TIMEOUT:-5400}
+	exec "$RUST_DIR/tests/guest.sh" -d "/tests/pages=$TOP/tests/pages" \
+		"$TOP/out/$objtype/jsrun" "$TOP"/tests/*.rc -- "$@"
 fi
 # venus needs a GPU on the host (egl-headless renders there): none while the card is
 # bound to vfio-pci for a passthrough guest
@@ -46,6 +56,7 @@ export QEMU_EXTRA="-vga none -display egl-headless -device virtio-gpu-gl-pci,blo
 files=("$S/servoshot" "$S/servoshell" "$O/webfs-rs" "$TOP"/tests/*.rc "$TOP"/tests/*.list "$TOP/plan9/browser.rc")
 [ -x "$O/ipcbench" ] && files+=("$O/ipcbench")	# ./build.sh ipcbench
 [ -x "$O/procdump" ] && files+=("$O/procdump")	# ./build.sh procdump (realweb's watchdog)
+[ -x "$O/jsrun" ] && files+=("$O/jsrun")	# ./build.sh jsrun (jswasm.rc)
 # earlier builds kept for negative checks (programme.before): taken along when there
 for f in "$O"/*.before; do [ -x "$f" ] && files+=("$f"); done
 exec "$RUST_DIR/tests/guest.sh" -x "/sys/lib/tls/ca.pem=$DISTFILES/$ca" \

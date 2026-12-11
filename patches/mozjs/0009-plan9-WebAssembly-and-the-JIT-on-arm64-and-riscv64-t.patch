@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 11 Dec 2026 09:19:40 +0100
+Subject: [PATCH] plan9: WebAssembly and the JIT on arm64 and riscv64 (trap
+ context, icache by segflush)
+
+- WasmSignalHandlers: the note's Ureg as the trap context on arm64 (pc,
+  r29 fp, r30 lr, sp) and riscv64 (pc, r1 ra, r8 fp, r2 sp), not amd64's
+  alone; wasm on there.
+- FlushICache on arm64 (vixl CPU::EnsureIAndDCacheAreCoherent) and riscv64:
+  segflush(2), the kernel cleans and invalidates for every process of the
+  segment (arm64 user mode has no cache maintenance without SCTLR.UCI).
+- makefile.cargo: Rust's riscv64gc is autoconf's riscv64 for --target.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ mozjs-sys/makefile.cargo                      |  3 +-
+ .../js/src/jit/arm64/vixl/MozCpu-vixl.cpp     | 13 +++++++++
+ .../src/jit/riscv64/Architecture-riscv64.cpp  | 12 ++++++++
+ .../mozjs/js/src/wasm/WasmSignalHandlers.cpp  | 28 ++++++++++++++-----
+ 4 files changed, 48 insertions(+), 8 deletions(-)
+
+diff --git a/mozjs-sys/makefile.cargo b/mozjs-sys/makefile.cargo
+index 5c3f6d3..6a4d1e9 100644
+--- a/mozjs-sys/makefile.cargo
++++ b/mozjs-sys/makefile.cargo
+@@ -161,7 +161,8 @@ ifneq ($(HOST),$(TARGET))
+ 			CXX ?= $(TARGET)-g++
+ 			AR ?= $(TARGET)-ar
+ 		endif
+-		CONFIGURE_FLAGS += --target=$(TARGET)
++		# 9space: Rust's riscv64gc is autoconf's riscv64 (config.sub knows no riscv64gc)
++		CONFIGURE_FLAGS += --target=$(patsubst riscv64gc-%,riscv64-%,$(TARGET))
+ 	endif
+ 
+ else
+diff --git a/mozjs-sys/mozjs/js/src/jit/arm64/vixl/MozCpu-vixl.cpp b/mozjs-sys/mozjs/js/src/jit/arm64/vixl/MozCpu-vixl.cpp
+index 2839823..7d3fa5d 100644
+--- a/mozjs-sys/mozjs/js/src/jit/arm64/vixl/MozCpu-vixl.cpp
++++ b/mozjs-sys/mozjs/js/src/jit/arm64/vixl/MozCpu-vixl.cpp
+@@ -35,6 +35,11 @@
+ #  include <libkern/OSCacheControl.h>
+ #endif
+ 
++#if defined(__plan9__)
++// 9space (Plan 9): APE's segflush(2), for FlushICache
++extern "C" int _SEGFLUSH(void*, unsigned long);
++#endif
++
+ namespace vixl {
+ 
+ // Currently computes I and D cache line size.
+@@ -115,6 +120,14 @@ void CPU::EnsureIAndDCacheCoherency(void* address, size_t length) {
+   FlushInstructionCache(GetCurrentProcess(), address, length);
+ #elif defined(XP_DARWIN)
+   sys_icache_invalidate(address, length);
++#elif defined(__aarch64__) && defined(__plan9__)
++  // 9space (Plan 9): user mode may not maintain the caches (SCTLR_EL1.UCI);
++  // segflush(2) has the kernel clean the data cache and invalidate the
++  // instruction cache for the range, for every process of the segment.
++  if (length > 0) {
++    _SEGFLUSH(address, length);
++  }
++  __asm__ __volatile__("isb\n" : : : "memory");
+ #elif defined(__aarch64__) && (defined(__linux__) || defined(__android__) || defined(__FreeBSD__))
+   // Implement the cache synchronisation for all targets where AArch64 is the
+   // host, even if we're building the simulator for an AAarch64 host. This
+diff --git a/mozjs-sys/mozjs/js/src/jit/riscv64/Architecture-riscv64.cpp b/mozjs-sys/mozjs/js/src/jit/riscv64/Architecture-riscv64.cpp
+index 7d53314..19c55aa 100644
+--- a/mozjs-sys/mozjs/js/src/jit/riscv64/Architecture-riscv64.cpp
++++ b/mozjs-sys/mozjs/js/src/jit/riscv64/Architecture-riscv64.cpp
+@@ -24,6 +24,11 @@
+ #  include <sys/syscall.h>
+ #endif
+ 
++#if defined(__plan9__)
++// 9space (Plan 9): APE's segflush(2), for FlushICache
++extern "C" int _SEGFLUSH(void*, unsigned long);
++#endif
++
+ namespace js {
+ namespace jit {
+ Registers::Code Registers::FromName(const char* name) {
+@@ -91,6 +96,13 @@ void FlushICache(void* code, size_t size) {
+ #if defined(JS_SIMULATOR)
+   js::jit::SimulatorProcess::FlushICache(code, size);
+ 
++#elif defined(__plan9__)
++  // 9space (Plan 9): segflush(2): the kernel has every hart that runs a
++  // process of the segment execute fence.i before it runs its code again.
++  if (size > 0) {
++    _SEGFLUSH(code, size);
++  }
++  __asm__ __volatile__("fence.i" : : : "memory");
+ #elif defined(__linux__) || defined(__OpenBSD__)
+ #  if defined(__GNUC__)
+   intptr_t end = reinterpret_cast<intptr_t>(code) + size;
+diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
+index 2bd743c..f2f76f8 100644
+--- a/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
++++ b/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
+@@ -41,10 +41,12 @@ using namespace js::wasm;
+ 
+ // 9space (Plan 9): APE's sigaction with SA_SIGINFO hands the handler the note's
+ // Ureg (the registers at the trap) as its context, and noted(2) resumes with that
+-// Ureg as the handler left it: the CONTEXT below.  Traps come as notes ("sys: trap:
+-// invalid opcode" for ud2 is SIGILL, a fault SIGSEGV with si_addr).  Other
+-// architectures than amd64 have no CONTEXT here yet: wasm stays off there.
+-#if defined(JS_CODEGEN_NONE) || (defined(__plan9__) && !defined(__x86_64__))
++// Ureg as the handler left it: the CONTEXT below, for amd64, arm64 and riscv64.
++// Traps come as notes (wasm's trap instruction is SIGILL, a fault SIGSEGV with
++// si_addr: APE's signal.c names them per machine).
++#if defined(JS_CODEGEN_NONE) ||                                        \
++    (defined(__plan9__) && !defined(__x86_64__) && !defined(__aarch64__) && \
++     !defined(__riscv))
+ #  define WASM_NO_SIGNAL_HANDLERS 1
+ #endif
+ 
+@@ -74,9 +76,21 @@ using namespace js::wasm;
+ #      define _PLAN9_SOURCE
+ #    endif
+ #    include <ureg.h>
+-#    define RIP_sig(p) ((p)->pc)
+-#    define RBP_sig(p) ((p)->bp)
+-#    define RSP_sig(p) ((p)->sp)
++#    if defined(__x86_64__)
++#      define RIP_sig(p) ((p)->pc)
++#      define RBP_sig(p) ((p)->bp)
++#      define RSP_sig(p) ((p)->sp)
++#    elif defined(__aarch64__)
++#      define EPC_sig(p) ((p)->pc)
++#      define RFP_sig(p) ((p)->r29)
++#      define RLR_sig(p) ((p)->r30)
++#      define R31_sig(p) ((p)->sp)
++#    elif defined(__riscv)
++#      define RPC_sig(p) ((p)->pc)
++#      define RRA_sig(p) ((p)->r1)
++#      define RFP_sig(p) ((p)->r8)
++#      define R02_sig(p) ((p)->r2)
++#    endif
+ #  elif defined(XP_WIN)
+ #    define EIP_sig(p) ((p)->Eip)
+ #    define EBP_sig(p) ((p)->Ebp)

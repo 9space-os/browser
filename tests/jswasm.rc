@@ -1,0 +1,10 @@
+#!/bin/rc
+# SPDX-License-Identifier: MIT
+# tests/jswasm.rc: WebAssembly in SpiderMonkey alone (jsrun, ./build.sh jsrun; no Servo, so on
+# every machine: amd64, arm64, riscv64): pages/wasm.js, the checks of tests/wasm.rc (a module's
+# arithmetic, its traps, memory.grow); one "wasm ok NAME" or "wasm FAIL NAME: got, want" a
+# check, then "wasm done N failed", and jsrun's own failure if the script threw.
+rfork ne
+tests=`{basename -d $0}
+$tests/jsrun $tests/pages/wasm.js >[2=1]
+echo jswasm: $status

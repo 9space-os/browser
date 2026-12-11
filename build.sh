@@ -8,7 +8,10 @@
 # Rust toolchain's stage1 rustc (RUST_DIR) and its cargo-plan9.toml.
 # usage: ./build.sh [PACKAGE...]   (default: servoshot servoshell webfs-rs; also
 #   ipcbench, tests/ipcbench: the IPC measurement for ipc-channel's plan9 backend;
-#   procdump, tests/procdump: the procs' states at a hang)
+#   procdump, tests/procdump: the procs' states at a hang; jsrun, tests/jsrun:
+#   SpiderMonkey alone, its JIT and WebAssembly)
+#   objtype (default amd64): arm64 or riscv64 build jsrun only (Servo is amd64's alone),
+#   against the tree built for that machine, into out/$objtype
 # The unstripped programs stay in CACHE/browser/debug/MD5/ (MD5 of the stripped one in
 # out/amd64): a dump's addresses are named with the very build that ran
 # (tests/symbolize.py).
@@ -22,12 +25,28 @@ TOP=$(cd -P "$(dirname "$0")" && pwd -P)
 . "$TOP/scripts/cargo-env.sh"	# CARGO_CONFIG, RUSTUP_TOOLCHAIN
 cd "$TOP"
 [ -f cargo-vendored.toml ] && [ -d "$CACHE/browser/vendor" ] || { echo "build: ./fetch.sh first" >&2; exit 1; }
-pkgs=${*:-servoshot servoshell webfs-rs}
+objtype=${objtype:-amd64}
+case $objtype in
+amd64)	T=x86_64-unknown-plan9 X=x86_64-pc-plan9 ;;
+arm64)	T=aarch64-unknown-plan9 X=aarch64-pc-plan9 ;;
+riscv64)	T=riscv64gc-unknown-plan9 X=riscv64-unknown-plan9 ;;
+*)	echo "build: no objtype $objtype (amd64, arm64, riscv64)" >&2; exit 2 ;;
+esac
+if [ $objtype = amd64 ]; then
+	pkgs=${*:-servoshot servoshell webfs-rs}
+else
+	pkgs=${*:-jsrun}
+	for p in $pkgs; do
+		[ $p = jsrun ] || { echo "build: $p is amd64's only (objtype=$objtype: jsrun)" >&2; exit 2; }
+	done
+fi
+t=${T//-/_}	# T in the names of cc-rs' and cargo's variables
+tu=${t^^}
 # a crate the toolchain patches for plan9 but the lock takes unpatched (another version):
 # a build that fails late, or runs wrong (NOTES.md, 2026-12-01)
 python3 -I scripts/lockcheck.py servo/Cargo.lock webfs-rs/Cargo.lock || exit 1
 
-export objtype=amd64 T=x86_64-unknown-plan9 X=x86_64-pc-plan9
+export objtype T X
 export PLAN9=$TREE
 export PATH=$GCC_DIR/build/$objtype/cross/bin:$PATH
 export RUSTC=$RUST_DIR/rust/build/host/stage1/bin/rustc
@@ -36,16 +55,16 @@ export CARGO_TARGET_DIR=$CACHE/browser/target
 # the other sessions (it ran full once while builds wrote to it)
 export TMPDIR=$CACHE/browser/tmp
 mkdir -p "$TMPDIR"
-export CARGO_TARGET_X86_64_UNKNOWN_PLAN9_LINKER=$X-gcc
-export CC_x86_64_unknown_plan9=$X-gcc CXX_x86_64_unknown_plan9=$X-g++ AR_x86_64_unknown_plan9=$X-ar
+export CARGO_TARGET_${tu}_LINKER=$X-gcc
+export CC_$t=$X-gcc CXX_$t=$X-g++ AR_$t=$X-ar
 # SpiderMonkey from these sources (mozjs/), never a prebuilt archive
 export MOZJS_FROM_SOURCE=1
 # APE's gaps for SpiderMonkey (compat/include, README.md): only -I in CPPFLAGS (mozjs_sys
 # hands them to configure, whose preprocessing of the self-hosted JS must not see a
 # forced C header); the forced header in CFLAGS/CXXFLAGS (cc-rs)
-export CPPFLAGS_x86_64_unknown_plan9="-I$TOP/compat/include"
+export CPPFLAGS_$t="-I$TOP/compat/include"
 ci="-I$TOP/compat/include -include $TOP/compat/include/plan9compat.h"
-export CFLAGS_x86_64_unknown_plan9="$ci" CXXFLAGS_x86_64_unknown_plan9="$ci"
+export CFLAGS_$t="$ci" CXXFLAGS_$t="$ci"
 # SpiderMonkey's configure takes CC for the host compiler too without these
 export HOST_CC=gcc HOST_CXX=g++
 # bindgen (libclang): the cross g++'s include list (libstdc++, APE), clang's resource
@@ -56,15 +75,15 @@ while read -r d; do
 	case $d in */lib/gcc/*/include) d=$(clang -print-resource-dir)/include ;; esac
 	bg="$bg -isystem $d"
 done < <(echo | $X-g++ -x c++ -E -v - 2>&1 | sed -n '/#include <...> search starts here/,/End of search list/{/^ /p}')
-export BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_plan9="$bg -D__plan9__=1 -D__unix__=1 -D__unix=1 -Dunix=1 -D_POSIX_SOURCE"
+export BINDGEN_EXTRA_CLANG_ARGS_$t="$bg -D__plan9__=1 -D__unix__=1 -D__unix=1 -Dunix=1 -D_POSIX_SOURCE"
 # pkg-config for plan9: the tree's FreeType, fontconfig, zlib (pkgconfig/*.pc.in), never
 # the host's
 pc=$CACHE/browser/pkgconfig
 mkdir -p "$pc"
 for f in pkgconfig/*.pc.in; do
-	sed "s#@TREE@#$TREE#g" "$f" > "$pc/$(basename "$f" .in)"
+	sed "s#@TREE@#$TREE#g; s#@OBJTYPE@#$objtype#g" "$f" > "$pc/$(basename "$f" .in)"
 done
-export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR_x86_64_unknown_plan9=$pc PKG_CONFIG_PATH_x86_64_unknown_plan9=
+export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR_$t=$pc PKG_CONFIG_PATH_$t=
 
 # a std of RUST_DIR built again by the same rustc (a fix in std): what cargo built with the
 # other goes (the tree's sys/src/build/step/cargostd.sh, as its cargo.sh; cargo looks at
@@ -89,6 +108,7 @@ for p in $pkgs; do
 	webfs-rs)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path webfs-rs/Cargo.toml) ;;
 	ipcbench)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/ipcbench/Cargo.toml) ;;
 	procdump)	cfg=("${WEBFS_CONFIG[@]}") args=(--manifest-path tests/procdump/Cargo.toml) ;;
+	jsrun)	cfg=("${CARGO_CONFIG[@]}") args=(--manifest-path tests/jsrun/Cargo.toml) ;;
 	*)	echo "build: unknown package $p" >&2; exit 2 ;;
 	esac
 	# cargo has no fingerprint of the tree's static libraries (surfman's and wgpu-hal's

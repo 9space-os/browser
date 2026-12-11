@@ -34,7 +34,9 @@ From the feasibility study (2026-11-16/17), now on a Servo nightly. Log of the w
   name space; `realweb.rc` the real sites, `shell.rc` servoshell in wsys, the checks
   `webfskind.rc`, `webfsbig.rc`, `clipfallback.rc`, `ipcbench.rc`) and `pages/`;
   `procdump/` (the procs' states at a hang, realweb's watchdog) with `symbolize.py` (its
-  addresses named on the host), `ipcbench/` (messages between processes).
+  addresses named on the host), `ipcbench/` (messages between processes), `jsrun/`
+  (SpiderMonkey alone, without Servo: `jswasm.rc` runs `pages/wasm.js`, the checks of
+  `wasm.rc`, on amd64, arm64 and riscv64; `objtype=arm64 tests/guest.sh 'rc /tests/jswasm.rc'`).
 - `compat/include`: what APE lacks for SpiderMonkey (`memalign`, `<sys/syscall.h>`,
   `intptr_t` from `<unistd.h>`), forced into C/C++ compiles; goes when APE has them.
 - `pkgconfig/`: the tree's FreeType, fontconfig and zlib for the crates' pkg-config
@@ -70,8 +72,9 @@ goes into webfs(4) itself when webfs-rs becomes the tree's webfs.
     ./fetch.sh      # network, once: archives (checked), servo/ mozjs/, prepare.sh, cargo vendor
     ./build.sh      # offline: servoshot, servoshell, webfs-rs into out/amd64 (JOBS=8, nice -n 19)
     PROFILE=production ./build.sh servoshell   # the CD's: out/amd64-production (LTO)
+    objtype=arm64 ./build.sh   # jsrun only (SpiderMonkey alone) into out/arm64; also riscv64
 
-Needs the tree built for amd64 (`TREE`), the gcc cross compiler (`GCC_DIR`), and the
+Needs the tree built for amd64 (`TREE`; for arm64 or riscv64 that machine's), the gcc cross compiler (`GCC_DIR`), and the
 Rust toolchain (`RUST_DIR`: its stage1 rustc and `cargo-plan9.toml`); cargo itself is
 rustup's, the version `servo/rust-toolchain.toml` names. A from-scratch build needs
 some tens of GB under `CACHE/browser`.

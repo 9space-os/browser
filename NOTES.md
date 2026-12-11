@@ -1135,4 +1135,23 @@ checks in code), the standard offset guard limit, memories with a maximum grow i
 plan9 changes of 0006 to bounds checks and moving grows are gone, and with them the known
 deviation (a load reaching past the end read zeros). tests/wasm.rc 19/19 in the guest (new:
 loads reaching past the end before and after a grow trap); features.rc as before. Speed not
-measured. wasm stays amd64 only (no trap context for arm64 and riscv64 here yet).
+measured. wasm stays amd64 only (no trap context for arm64 and riscv64 here yet; done the
+same day, below).
+
+### SpiderMonkey alone on arm64 and riscv64: the JIT and WebAssembly (2026-12-11)
+Servo stays amd64's (no GPU stack on arm64 or riscv64), but SpiderMonkey needs none.
+`tests/jsrun` (MIT): the mozjs crate alone, runs JavaScript files with print/console.log;
+its Cargo.lock is Servo's, pruned (the same plan9-patched crates). `build.sh` takes objtype
+(arm64, riscv64: jsrun only, out/$objtype; the pkgconfig files name the machine), and
+`tests/guest.sh` with objtype boots that machine's guest (emulated, no GPU, 2 GiB: arm64's
+virt has highmem=off) with jsrun, the rc scripts and the pages. The wasm checks moved from
+pages/wasm.html into pages/wasm.js (the page loads it): `tests/jswasm.rc` runs them in jsrun.
+mozjs 0009: the trap context from the note's Ureg on arm64 and riscv64; FlushICache by
+segflush(2) on both; Rust's riscv64gc as autoconf's riscv64. The tree (b1133e460): the
+arm64 kernel lets user mode read CTR_EL0 (vixl died of "illegal MSR/MRS access"), and APE
+maps arm64's "sys: trap: unknown" (the undefined instruction of wasm's traps) to SIGILL.
+The toolchain built riscv64's std for it (`./x build --stage 1 library --target` with every
+target at once: with one alone bootstrap drops the others from the sysroot).
+Results: jswasm.rc 19/19 on arm64, riscv64 and amd64 (guests, TCG for the first two);
+tests/wasm.rc 19/19 with the page split. Speed not measured.
+

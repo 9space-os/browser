@@ -1176,4 +1176,8 @@ IndexedDB connections. Until then the one fix that matters here is carried as a 
   Linux (plan9 builds were not affected); fixed there (9853ef8), the test ran with
   `RUSTFLAGS=--cap-lints warn` before that fix.
 - servoshot 2c73eeea1a08f9c15e052660c612846c, servoshell f99635308593bfc40a3d54db0cbbad06.
-  No guest run yet.
+  Guest (CACHE/browser/runs/cookie-20261216): idb 11 ok, wasm 0 failed, locale de-DE
+  14:00 MESZ, features as before, webfskind 4/4, clipfallback 3/3, input 8/8, shell
+  (servoshell in wsys) up, realweb 30/30 Complete, no panic/watchdog. Console errors as
+  on 2026-12-09, and heise's new UpScore script with a selector missing its `]` (a
+  SyntaxError in any browser).

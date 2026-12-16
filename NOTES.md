@@ -1171,8 +1171,9 @@ IndexedDB connections. Until then the one fix that matters here is carried as a 
   passes 5996548.
 - Checked on the host (Linux, CACHE/browser/hosttest): `cargo test -p servo-net --test
   main cookie` 249 passed, `fn_cookie_constructor` with upstream's new case among them.
-  That needs `RUSTFLAGS=--cap-lints warn`: toolchain/rust's mio patch moves `bind`'s
-  and `connect`'s docs to the plan9 variant, and on Linux mio's `deny(missing_docs)`
-  fails (plan9 builds are not affected).
+  It first failed in mio: toolchain/rust's patch had put the plan9 `bind` and `connect`
+  between upstream's docs and their functions, and mio's `deny(missing_docs)` fails on
+  Linux (plan9 builds were not affected); fixed there (9853ef8), the test ran with
+  `RUSTFLAGS=--cap-lints warn` before that fix.
 - servoshot 2c73eeea1a08f9c15e052660c612846c, servoshell f99635308593bfc40a3d54db0cbbad06.
   No guest run yet.

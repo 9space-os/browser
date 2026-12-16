@@ -1155,3 +1155,24 @@ target at once: with one alone bootstrap drops the others from the sysroot).
 Results: jswasm.rc 19/19 on arm64, riscv64 and amd64 (guests, TCG for the first two);
 tests/wasm.rc 19/19 with the page split. Speed not measured.
 
+
+## 2026-12-16: an upstream cookie fix on the nightly of 2026-12-08
+
+The newest nightly (2026-12-15, c59b53d) was looked at and not taken: 130 commits, mostly
+features (vertical text, MathML, lazy loading, WebRTC), mozjs still 153.8.0-0 (153.9.0-0
+is out, Servo does not take it yet), and 17 of our 37 patches touch files upstream
+changed (0027 needs a rewrite: client storage became connections, #50778, IndexedDB is
+to follow). The next move waits for Servo's lock to take mozjs 153.9 and for the
+IndexedDB connections. Until then the one fix that matters here is carried as a patch:
+
+- servo 0038: upstream 5996548 (#49279, author kept): the cookie Domain attribute in
+  lower case before the public suffix check. Without it `Domain=CO.UK` from
+  `example.co.uk` was stored and sent to every `*.co.uk` host. It goes when the move
+  passes 5996548.
+- Checked on the host (Linux, CACHE/browser/hosttest): `cargo test -p servo-net --test
+  main cookie` 249 passed, `fn_cookie_constructor` with upstream's new case among them.
+  That needs `RUSTFLAGS=--cap-lints warn`: toolchain/rust's mio patch moves `bind`'s
+  and `connect`'s docs to the plan9 variant, and on Linux mio's `deny(missing_docs)`
+  fails (plan9 builds are not affected).
+- servoshot 2c73eeea1a08f9c15e052660c612846c, servoshell f99635308593bfc40a3d54db0cbbad06.
+  No guest run yet.

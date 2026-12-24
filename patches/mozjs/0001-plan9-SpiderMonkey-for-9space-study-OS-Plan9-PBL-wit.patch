@@ -44,7 +44,7 @@ index 3308859cc1d6b3cf9dadb8785ebfee1bdcaa51a9..184fb55a5990dbee7b4fed16addeecbc
  		# Force use of lld on android. Mozilla build system tries to use
  		# gold or bfd linker on Android to support their 'elfhack'functionality in
 diff --git a/mozjs-sys/mozjs/build/moz.configure/init.configure b/mozjs-sys/mozjs/build/moz.configure/init.configure
-index 63049b66c881051d35d3b7cedb48a510efd38246..e682150a34ccc56b847611d9b4dd498fa6e42585 100644
+index b6427e9ba2e2c71f0a3e0df56f792f03366f43c9..4079f07175df268b67a7c4328e2d3b386d208f4a 100644
 --- a/mozjs-sys/mozjs/build/moz.configure/init.configure
 +++ b/mozjs-sys/mozjs/build/moz.configure/init.configure
 @@ -527,6 +527,8 @@ def split_triplet(triplet, allow_wasi=False):

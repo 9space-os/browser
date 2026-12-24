@@ -218,6 +218,12 @@ background with a log:
   ..." or, in a German system, "Anwendung des Patches fehlgeschlagen bei NNNN ..."; git
   speaks the system's language): step 5.
 
+`fetch: ... cannot update the lock file .../webfs-rs/Cargo.lock` (step 7): the toolchain
+has patches that lock does not list yet. Run `cargo "${WEBFS_CONFIG[@]}" metadata --offline
+--manifest-path webfs-rs/Cargo.toml --format-version 1 > /dev/null` (with the two scripts
+sourced as above), look that `git diff webfs-rs/Cargo.lock` only adds `[[patch.unused]]`
+entries, and run `./fetch.sh` again.
+
 ## Step 5: the patch series
 
 Why: this is the actual rebase. `git am` applies one patch after the other and stops at
@@ -271,6 +277,19 @@ When no `.rej` is left:
 Expected: no `.rej`/`.orig` listed, and `git am` goes on to the next patch (or ends).
 (A patch that deletes a file: `git rm FILE` before `git am --continue`.) Note what you
 changed: "NNNN subject: upstream's X is Y now; the patch does Z".
+
+A shorter way when the old repository is still in `up/old-$OLD`: lend its objects, so that
+git can merge three ways, and most of these patches need no hand:
+
+    cd ~/Devel/9space/browser && . ../cache/browser/rebase.env && \
+    (cd ../cache/browser/up/old-$OLD/servo/.git/objects && pwd) > servo/.git/objects/info/alternates && \
+    cd servo && git am --show-current-patch=diff > ../../cache/browser/current.patch && \
+    git apply --3way --whitespace=nowarn ../../cache/browser/current.patch
+
+A clean merge still needs a look (does the intent hold?); a conflict has the usual
+markers. A file upstream moved is not found: apply the patch to its new path. When the
+series is through, before `up/old-$OLD` goes: `git repack -a -d && rm
+.git/objects/info/alternates` in `servo/`.
 
 **D. "No changes -- Patch already applied"**: rule B.
 
@@ -348,6 +367,19 @@ on both sides that you did not pin (`accesskit: upstream 0.21.1 -> ours 0.21.2`)
 
 Note the pins ("lock: mio 1.2.5 -> 1.2.1, ...").
 
+When mozjs changed, SpiderMonkey's own test program follows: it names the mozjs version
+exactly, and with the old one cargo quietly takes that from crates.io, without our
+patches. In `tests/jsrun/Cargo.toml` set `mozjs = { version = "=X"` to `mozjs`' version in
+`../cache/browser/new-Cargo.lock`, then start its lock from Servo's (only the crates of
+Servo's and webfs-rs' locks are vendored: a version of its own fails in the offline build):
+
+    cd ~/Devel/9space/browser && cp servo/Cargo.lock tests/jsrun/Cargo.lock && \
+    TOP=$PWD && . scripts/9space-paths.sh && . scripts/cargo-env.sh && \
+    cargo "${CARGO_CONFIG[@]}" metadata --manifest-path tests/jsrun/Cargo.toml --format-version 1 > /dev/null && \
+    python3 -I scripts/lockcheck.py tests/jsrun/Cargo.lock; echo exit $?
+
+Expected: `exit 0`.
+
 ## Step 7: vendor
 
 Why: the build is offline; `fetch.sh` downloads every crate both locks name into the
@@ -364,10 +396,10 @@ Expected: `exit 0`, the last line `fetch: .../cache/browser/vendor: N crates`.
 Why: servoshot (headless, for the tests), servoshell (the browser) and webfs-rs, for
 amd64, statically linked against the tree.
 
-    cd ~/Devel/9space/browser && ./build.sh > ../cache/browser/rebase-build.log 2>&1; echo exit $?; tail -5 ../cache/browser/rebase-build.log
+    cd ~/Devel/9space/browser && ./build.sh servoshot servoshell webfs-rs jsrun > ../cache/browser/rebase-build.log 2>&1; echo exit $?; tail -5 ../cache/browser/rebase-build.log
 
-Expected: `exit 0`, and `ls -l` lines for `servoshot`, `servoshell`, `webfs-rs`
-(about 150, 160 and 5 MB). Each package's own log is `logs/build-PACKAGE.log`.
+Expected: `exit 0`, and `ls -l` lines for `servoshot`, `servoshell`, `webfs-rs`, `jsrun`
+(about 155, 162, 5 and 33 MB). Each package's own log is `logs/build-PACKAGE.log`.
 
 A failure: read the error in `logs/build-PACKAGE.log` (search `error[` and `error:`).
 - `lockcheck: ...`: step 6 is not done.
@@ -380,6 +412,9 @@ A failure: read the error in `logs/build-PACKAGE.log` (search `error[` and `erro
   hash of that patch's commit, `git -C servo log --oneline pristine..plan9`), then
   `./prepare.sh diff`, `git -C servo update-ref refs/9space/applied plan9`, and build
   again.
+  (The rebase gives every file of the later patches a new time, and cargo builds their
+  crates again. To avoid that, build first with the change uncommitted, then make the
+  fixup and the rebase in a `git worktree` of `servo/`, and set `plan9` to its result.)
 - Upstream changed what must be enabled (a cargo feature: servoshell's are in
   `build.sh`, servoshot's in `ports/servoshot/Cargo.toml` of the series): **STOP** and
   report what the error says.
@@ -435,6 +470,9 @@ vary): compare in one guest, the old servoshot against the new, interleaved.
 The end is a table per arm (`[new]`, `[old]`): the mean per site, and `all`.
 - `missing=0` in both arms, and the `all` mean of `[new]` at most 10 % above `[old]`'s:
   passed. Note both tables.
+- One site far slower, always: look whether the page or only the report is later
+  (`tests/netlog.rc URL [SERVOSHOT]` for both builds: when the page's own requests come;
+  2026-12-24: Servo reports Complete after the load event's handlers now).
 - Otherwise: **STOP** and report both tables: whether a slower nightly is taken is a
   decision for whoever looks after the browser (2026-12-01: taken for its security
   fixes, the cause left open in NOTES.md).

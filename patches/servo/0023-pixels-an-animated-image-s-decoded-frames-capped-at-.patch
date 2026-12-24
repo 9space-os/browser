@@ -15,14 +15,14 @@ region. The page now loads at 480 MB.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- components/pixels/decoding.rs | 29 ++++++++++++++++++++++-------
+ components/pixels/default_image_codec.rs | 29 ++++++++++++++++++------
  1 file changed, 22 insertions(+), 7 deletions(-)
 
-diff --git a/components/pixels/decoding.rs b/components/pixels/decoding.rs
-index 70097839ce687176cf465dfc6fea6b1316ccaa2a..2ab0791b8175c1857933b9173aa9daf06406ae4b 100644
---- a/components/pixels/decoding.rs
-+++ b/components/pixels/decoding.rs
-@@ -299,6 +299,13 @@ pub(crate) fn decode_static_image(
+diff --git a/components/pixels/default_image_codec.rs b/components/pixels/default_image_codec.rs
+index bd236c0b48040615287dce42b11da0423407edcb..106fcc9e333f4fed435c60c78330d13c41c058f0 100644
+--- a/components/pixels/default_image_codec.rs
++++ b/components/pixels/default_image_codec.rs
+@@ -263,6 +263,13 @@ fn decode_static_image(mut image_decoder: impl ImageDecoder) -> Option<DecodedRa
      })
  }
  
@@ -33,10 +33,10 @@ index 70097839ce687176cf465dfc6fea6b1316ccaa2a..2ab0791b8175c1857933b9173aa9daf0
 +/// runs over the frames before it.  The first frame is always kept.
 +const MAX_ANIMATED_IMAGE_BYTES: usize = 256 << 20;
 +
- pub(crate) fn decode_animated_image<'a, T>(
-     cors_status: CorsStatus,
-     animated_image_decoder: T,
-@@ -312,7 +319,9 @@ where
+ fn decode_animated_image<'a, T>(animated_image_decoder: T) -> Option<DecodedRasterImage>
+ where
+     T: AnimationDecoder<'a>,
+@@ -273,7 +280,9 @@ where
      // This uses `map_while`, because the first non-decodable frame seems to
      // send the frame iterator into an infinite loop. See
      // <https://github.com/image-rs/image/issues/2442>.
@@ -47,7 +47,7 @@ index 70097839ce687176cf465dfc6fea6b1316ccaa2a..2ab0791b8175c1857933b9173aa9daf0
      let mut total_number_of_bytes = 0;
      let mut is_opaque = true;
      let loop_count = match animated_image_decoder.loop_count() {
-@@ -330,6 +339,16 @@ where
+@@ -291,6 +300,16 @@ where
                  },
              };
  
@@ -64,7 +64,7 @@ index 70097839ce687176cf465dfc6fea6b1316ccaa2a..2ab0791b8175c1857933b9173aa9daf0
              // Store pre-multiplied data as that prevents having to do conversions of the data at later
              // times. This does cause an issue with some canvas APIs. See:
              // https://github.com/servo/servo/issues/40257
-@@ -351,7 +370,7 @@ where
+@@ -312,7 +331,7 @@ where
                  height: frame_height,
              };
  
@@ -73,7 +73,7 @@ index 70097839ce687176cf465dfc6fea6b1316ccaa2a..2ab0791b8175c1857933b9173aa9daf0
  
              Some(frame)
          })
-@@ -362,11 +381,7 @@ where
+@@ -323,11 +342,7 @@ where
          return None;
      }
  
@@ -84,5 +84,5 @@ index 70097839ce687176cf465dfc6fea6b1316ccaa2a..2ab0791b8175c1857933b9173aa9daf0
 -    }
 +    bytes.shrink_to_fit();
  
-     Some(RasterImage {
+     Some(DecodedRasterImage {
          metadata: ImageMetadata { width, height },

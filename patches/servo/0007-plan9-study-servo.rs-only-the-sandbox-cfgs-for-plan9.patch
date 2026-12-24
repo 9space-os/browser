@@ -10,10 +10,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 10 insertions(+), 7 deletions(-)
 
 diff --git a/components/servo/servo.rs b/components/servo/servo.rs
-index f38b3d9013c7a372fe2328d3a3febafe3b8b6399..b4b3d4d657af1822bd718484a424b4cc39a2ea92 100644
+index 6da23cb1b359ea3fb8f3a8be24d24cbe831a3505..756bb0b3a61ad46ed326b11326624d31b64751a6 100644
 --- a/components/servo/servo.rs
 +++ b/components/servo/servo.rs
-@@ -22,7 +22,8 @@ use fonts::{SystemFontService, SystemFontServiceProxy};
+@@ -23,7 +23,8 @@ use fonts::{SystemFontService, SystemFontServiceProxy};
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
      not(target_arch = "riscv64"),
@@ -23,7 +23,7 @@ index f38b3d9013c7a372fe2328d3a3febafe3b8b6399..b4b3d4d657af1822bd718484a424b4cc
  ))]
  use gaol::sandbox::{ChildSandbox, ChildSandboxMethods};
  #[cfg(feature = "multiprocess")]
-@@ -77,7 +78,7 @@ use servo_constellation::UnprivilegedContent;
+@@ -79,7 +80,7 @@ use servo_constellation::UnprivilegedContent;
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
      not(target_arch = "riscv64"),
@@ -32,7 +32,7 @@ index f38b3d9013c7a372fe2328d3a3febafe3b8b6399..b4b3d4d657af1822bd718484a424b4cc
  ))]
  use servo_constellation::content_process_sandbox_profile;
  use servo_constellation::{
-@@ -119,7 +120,7 @@ use crate::webview_delegate::{
+@@ -125,7 +126,7 @@ use crate::webview_delegate::{
  
  #[cfg(all(
      feature = "media-gstreamer",
@@ -41,7 +41,7 @@ index f38b3d9013c7a372fe2328d3a3febafe3b8b6399..b4b3d4d657af1822bd718484a424b4cc
  ))]
  mod media_platform {
      use servo_media_gstreamer::GStreamerBackend;
-@@ -159,7 +160,7 @@ mod media_platform {
+@@ -165,7 +166,7 @@ mod media_platform {
      }
  }
  
@@ -50,7 +50,7 @@ index f38b3d9013c7a372fe2328d3a3febafe3b8b6399..b4b3d4d657af1822bd718484a424b4cc
  mod media_platform {
      use servo_media_ohos::OhosBackend;
  
-@@ -170,7 +171,7 @@ mod media_platform {
+@@ -176,7 +177,7 @@ mod media_platform {
  }
  
  #[cfg(all(
@@ -59,7 +59,7 @@ index f38b3d9013c7a372fe2328d3a3febafe3b8b6399..b4b3d4d657af1822bd718484a424b4cc
      not(all(feature = "media-gstreamer", not(target_os = "android")))
  ))]
  mod media_platform {
-@@ -1545,7 +1546,8 @@ pub fn run_content_process(token: String) {
+@@ -1622,7 +1623,8 @@ pub fn run_content_process(token: String, parameters: ContentProcessParameters)
      not(target_arch = "aarch64"),
      not(target_arch = "riscv32"),
      not(target_arch = "riscv64"),
@@ -69,7 +69,7 @@ index f38b3d9013c7a372fe2328d3a3febafe3b8b6399..b4b3d4d657af1822bd718484a424b4cc
  ))]
  fn create_sandbox() {
      ChildSandbox::new(content_process_sandbox_profile())
-@@ -1561,7 +1563,8 @@ fn create_sandbox() {
+@@ -1638,7 +1640,8 @@ fn create_sandbox() {
      target_arch = "aarch64",
      target_arch = "riscv32",
      target_arch = "riscv64",

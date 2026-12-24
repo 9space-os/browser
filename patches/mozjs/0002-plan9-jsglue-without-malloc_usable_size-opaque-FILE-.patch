@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 12 insertions(+), 2 deletions(-)
 
 diff --git a/mozjs-sys/build.rs b/mozjs-sys/build.rs
-index 6a28b9ba49196f56afbb453c887c266a7ca7f047..761d7cfbd9b728de8ba9a58b04d24da67c3a2b24 100644
+index e1e0f15c9b129db762cc638386fc83d893ef946f..80b7ff5b1dad4b97040e7dc58206328b2a1d4856 100644
 --- a/mozjs-sys/build.rs
 +++ b/mozjs-sys/build.rs
-@@ -991,7 +991,8 @@ impl BuildTarget {
+@@ -992,7 +992,8 @@ impl BuildTarget {
      fn module_raw_lines(self) -> &'static [(&'static str, &'static str)] {
          match self {
              BuildTarget::JSApi => &[
@@ -49,7 +49,7 @@ index 184fb55a5990dbee7b4fed16addeecbc72c78cef..1247ef6cb25baf9cdecf5ccef8d1cb97
      endif
  
 diff --git a/mozjs-sys/src/jsglue.cpp b/mozjs-sys/src/jsglue.cpp
-index 4c606458b5f8edc4600c457ded0cefa9ea222c0a..8c337ef18282b04f316ef4df74d2f85392695b6a 100644
+index 25b7bc0e7cf5e87c6a2f26f3c245e41d0d254e70..0624a00377d2bc6b1f8a176337fab08fecc9b10b 100644
 --- a/mozjs-sys/src/jsglue.cpp
 +++ b/mozjs-sys/src/jsglue.cpp
 @@ -1004,6 +1004,8 @@ void DeleteRootedObjectVector(JS::PersistentRootedObjectVector* v) { delete v; }

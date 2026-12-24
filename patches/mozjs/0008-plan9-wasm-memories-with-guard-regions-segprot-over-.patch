@@ -24,7 +24,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  5 files changed, 31 insertions(+), 46 deletions(-)
 
 diff --git a/mozjs-sys/mozjs/js/src/vm/ArrayBufferObject.cpp b/mozjs-sys/mozjs/js/src/vm/ArrayBufferObject.cpp
-index 310d0de..68c6e01 100644
+index 310d0de00f85c2420c978c369524dd60218ae565..68c6e01477d82a426caf077e013cd6d8f297f4a2 100644
 --- a/mozjs-sys/mozjs/js/src/vm/ArrayBufferObject.cpp
 +++ b/mozjs-sys/mozjs/js/src/vm/ArrayBufferObject.cpp
 @@ -174,10 +174,16 @@ uint64_t js::WasmReservedBytes() { return wasmReservedBytes; }
@@ -109,7 +109,7 @@ index 310d0de..68c6e01 100644
      return nullptr;
    }
 diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp
-index f53514b..ccd9cf4 100644
+index f53514b362030d2a5119ed66c81f1bd37b5dec12..ccd9cf46f468b3e4da2132e2653e68ff572cdde3 100644
 --- a/mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp
 +++ b/mozjs-sys/mozjs/js/src/wasm/WasmJS.cpp
 @@ -3091,12 +3091,6 @@ bool WasmMemoryObject::isHuge() const {
@@ -142,7 +142,7 @@ index f53514b..ccd9cf4 100644
    // For tiny page sizes, we need to use the actual byte length as the bounds
    // check as we cannot rely on virtual memory for accesses between the byte
 diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp
-index 470383e..0e3e6d3 100644
+index 470383e4e4a6f44804d0d2a7dc698b7b8fcccae7..0e3e6d3509adf47219f3d7b5482d3a8df6c73443 100644
 --- a/mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp
 +++ b/mozjs-sys/mozjs/js/src/wasm/WasmMemory.cpp
 @@ -318,12 +318,6 @@ uint64_t wasm::GetMaxOffsetGuardLimit(bool hugeMemory, PageSize sz) {
@@ -159,7 +159,7 @@ index 470383e..0e3e6d3 100644
    return hugeMemory ? HugeOffsetGuardLimit : guardLimit;
  #else
 diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h b/mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h
-index 3cf4cee..9f63c48 100644
+index 3cf4cee62c2367516bb5fa50189718659ee93dd9..9f63c489cce29e6074e993868205340cf6a868fc 100644
 --- a/mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h
 +++ b/mozjs-sys/mozjs/js/src/wasm/WasmModuleTypes.h
 @@ -877,17 +877,7 @@ struct MemoryDesc {
@@ -182,7 +182,7 @@ index 3cf4cee..9f63c48 100644
    // Whether the boundsCheckLimit will always fit within 32 bits. See the SMDOC
    // for "WASM Linear Memory structure".
 diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp
-index dc580d7..c30fc4c 100644
+index dc580d7f0b2305c4d15cd1193e7bdee846fb1681..c30fc4c0300a4f9f9d304dca76423a1790bcea42 100644
 --- a/mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp
 +++ b/mozjs-sys/mozjs/js/src/wasm/WasmProcess.cpp
 @@ -141,9 +141,7 @@ bool wasm::IsHugeMemoryEnabled(wasm::AddressType t, wasm::PageSize sz) {

@@ -21,7 +21,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 48 insertions(+), 8 deletions(-)
 
 diff --git a/mozjs-sys/makefile.cargo b/mozjs-sys/makefile.cargo
-index 5c3f6d3..6a4d1e9 100644
+index 5c3f6d3eabadafff01c37179e9a1b80ea96acc91..6a4d1e9d5e6948db443a447cd8ab0385754585e2 100644
 --- a/mozjs-sys/makefile.cargo
 +++ b/mozjs-sys/makefile.cargo
 @@ -161,7 +161,8 @@ ifneq ($(HOST),$(TARGET))
@@ -35,7 +35,7 @@ index 5c3f6d3..6a4d1e9 100644
  
  else
 diff --git a/mozjs-sys/mozjs/js/src/jit/arm64/vixl/MozCpu-vixl.cpp b/mozjs-sys/mozjs/js/src/jit/arm64/vixl/MozCpu-vixl.cpp
-index 2839823..7d3fa5d 100644
+index 283982378531f35cbe4acd52036314a5f48b0980..7d3fa5de459c2e8a3b4e21ea9f1001688d1da99b 100644
 --- a/mozjs-sys/mozjs/js/src/jit/arm64/vixl/MozCpu-vixl.cpp
 +++ b/mozjs-sys/mozjs/js/src/jit/arm64/vixl/MozCpu-vixl.cpp
 @@ -35,6 +35,11 @@
@@ -66,7 +66,7 @@ index 2839823..7d3fa5d 100644
    // Implement the cache synchronisation for all targets where AArch64 is the
    // host, even if we're building the simulator for an AAarch64 host. This
 diff --git a/mozjs-sys/mozjs/js/src/jit/riscv64/Architecture-riscv64.cpp b/mozjs-sys/mozjs/js/src/jit/riscv64/Architecture-riscv64.cpp
-index 7d53314..19c55aa 100644
+index 7d53314ae73a05e85942d55130b7475b676d643c..19c55aa96a8b6b18c96668b19e2c4efa6c48796a 100644
 --- a/mozjs-sys/mozjs/js/src/jit/riscv64/Architecture-riscv64.cpp
 +++ b/mozjs-sys/mozjs/js/src/jit/riscv64/Architecture-riscv64.cpp
 @@ -24,6 +24,11 @@
@@ -96,7 +96,7 @@ index 7d53314..19c55aa 100644
  #  if defined(__GNUC__)
    intptr_t end = reinterpret_cast<intptr_t>(code) + size;
 diff --git a/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp b/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
-index 2bd743c..f2f76f8 100644
+index 2bd743c79aacbb9ca05fbd7c1cf1e507c630e6f0..f2f76f8c2910e258054cc6c2871756f1c2047502 100644
 --- a/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
 +++ b/mozjs-sys/mozjs/js/src/wasm/WasmSignalHandlers.cpp
 @@ -41,10 +41,12 @@ using namespace js::wasm;

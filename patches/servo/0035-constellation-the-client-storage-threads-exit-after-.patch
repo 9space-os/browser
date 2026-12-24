@@ -17,10 +17,10 @@ messages are queued ahead of the exit.
  1 file changed, 32 insertions(+), 27 deletions(-)
 
 diff --git a/components/constellation/constellation.rs b/components/constellation/constellation.rs
-index 4f20c3692230e83bf3787e303288d2dcb095a557..0dcbbbfbe601bd83524384660e2dddc257102e3f 100644
+index 42ffd2a93e7f266e6a301b384ae6815ca2db6af7..d738758921eee1075ddba20fb5936b5f31fb01dd 100644
 --- a/components/constellation/constellation.rs
 +++ b/components/constellation/constellation.rs
-@@ -3100,21 +3100,6 @@ where
+@@ -3163,21 +3163,6 @@ where
              }
          }
  
@@ -42,7 +42,7 @@ index 4f20c3692230e83bf3787e303288d2dcb095a557..0dcbbbfbe601bd83524384660e2dddc2
          debug!("Exiting public cache storage thread.");
          if let Err(e) = generic_channel::GenericSend::send(
              &self.public_storage_threads,
-@@ -3150,6 +3135,38 @@ where
+@@ -3213,6 +3198,38 @@ where
              warn!("Exit private indexeddb thread failed ({})", e);
          }
  
@@ -81,7 +81,7 @@ index 4f20c3692230e83bf3787e303288d2dcb095a557..0dcbbbfbe601bd83524384660e2dddc2
          debug!("Exiting public web storage thread.");
          if let Err(e) = generic_channel::GenericSend::send(
              &self.public_storage_threads,
-@@ -3240,18 +3257,6 @@ where
+@@ -3303,18 +3320,6 @@ where
          if let Err(e) = private_client_storage_generic_receiver.recv() {
              warn!("Exit private client storage thread failed ({:?})", e);
          }

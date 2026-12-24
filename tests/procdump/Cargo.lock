@@ -19,6 +19,14 @@ name = "cc"
 version = "1.11.1"
 
 [[patch.unused]]
+name = "cc"
+version = "1.12.0"
+
+[[patch.unused]]
+name = "cranelift-jit"
+version = "0.138.1"
+
+[[patch.unused]]
 name = "curl"
 version = "0.4.50"
 
@@ -139,12 +147,20 @@ name = "mozangle"
 version = "0.7.1"
 
 [[patch.unused]]
+name = "ninep"
+version = "0.1.0"
+
+[[patch.unused]]
 name = "p9win"
 version = "0.1.0"
 
 [[patch.unused]]
 name = "raw-window-handle"
 version = "0.6.2"
+
+[[patch.unused]]
+name = "region"
+version = "3.0.2"
 
 [[patch.unused]]
 name = "ring"
@@ -179,8 +195,16 @@ name = "surfman"
 version = "0.14.0"
 
 [[patch.unused]]
+name = "sys-locale"
+version = "0.3.2"
+
+[[patch.unused]]
 name = "tar"
 version = "0.4.46"
+
+[[patch.unused]]
+name = "target-lexicon"
+version = "0.13.6"
 
 [[patch.unused]]
 name = "tokio"
@@ -189,6 +213,10 @@ version = "1.54.1"
 [[patch.unused]]
 name = "url"
 version = "2.5.8"
+
+[[patch.unused]]
+name = "url"
+version = "2.5.9"
 
 [[patch.unused]]
 name = "webdriver"
@@ -211,12 +239,20 @@ name = "wgpu-core"
 version = "28.0.1"
 
 [[patch.unused]]
+name = "wgpu-core"
+version = "31.0.1"
+
+[[patch.unused]]
 name = "wgpu-hal"
 version = "30.0.1"
 
 [[patch.unused]]
 name = "wgpu-hal"
 version = "28.0.1"
+
+[[patch.unused]]
+name = "wgpu-hal"
+version = "31.0.1"
 
 [[patch.unused]]
 name = "window_clipboard"

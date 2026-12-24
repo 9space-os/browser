@@ -14,17 +14,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  5 files changed, 17 insertions(+), 6 deletions(-)
 
 diff --git a/components/fonts/Cargo.toml b/components/fonts/Cargo.toml
-index 0b237bb1cfa3289a926d7a2a7714565331cf63f4..bc5dbd694cccdfc3861413716a6741f74fd30c68 100644
+index 7a3047566b58a7140e618706b8ec88f39a14fede..4532a7caae04eceb005262d2d7ed67ce42ce5157 100644
 --- a/components/fonts/Cargo.toml
 +++ b/components/fonts/Cargo.toml
-@@ -79,12 +79,12 @@ objc2-core-foundation = { workspace = true }
+@@ -74,11 +74,11 @@ objc2-core-foundation = { workspace = true }
  objc2-core-graphics = { workspace = true }
  objc2-core-text = { workspace = true }
  
 -[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))'.dependencies]
 +[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "plan9"))'.dependencies]
  freetype-sys = { workspace = true }
- harfbuzz-sys = { workspace = true, optional = true, features = ["freetype"] }
  servo-allocator = { workspace = true }
  
 -[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]

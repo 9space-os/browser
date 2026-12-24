@@ -11,14 +11,14 @@ DeleteDatabase now answer Err to their caller instead.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- components/shared/storage/client_storage.rs | 24 ++++++++++++++++++---
+ .../shared/storage/client_storage/mod.rs      | 24 ++++++++++++++++---
  1 file changed, 21 insertions(+), 3 deletions(-)
 
-diff --git a/components/shared/storage/client_storage.rs b/components/shared/storage/client_storage.rs
-index 8568fd6c975a46fde22e9955a69ab2e2f038d310..b6955f367112c0f206cf0080d5b2e8caf6106d03 100644
---- a/components/shared/storage/client_storage.rs
-+++ b/components/shared/storage/client_storage.rs
-@@ -31,6 +31,7 @@ impl ClientStorageThreadHandle {
+diff --git a/components/shared/storage/client_storage/mod.rs b/components/shared/storage/client_storage/mod.rs
+index afd54c480c2b3f5f1cd0b816203d6ce56808d49e..61e10cc9e40645e6142a7dae621e6f0f57124f89 100644
+--- a/components/shared/storage/client_storage/mod.rs
++++ b/components/shared/storage/client_storage/mod.rs
+@@ -60,6 +60,7 @@ impl ClientStorageThreadHandle {
          origin: ImmutableOrigin,
      ) -> GenericReceiver<Result<StorageProxyMap, String>> {
          let (sender, receiver) = generic_channel::channel().unwrap();
@@ -26,7 +26,7 @@ index 8568fd6c975a46fde22e9955a69ab2e2f038d310..b6955f367112c0f206cf0080d5b2e8ca
          let message = ClientStorageThreadMessage::ObtainBottleMap {
              storage_type,
              webview,
-@@ -38,7 +39,12 @@ impl ClientStorageThreadHandle {
+@@ -67,7 +68,12 @@ impl ClientStorageThreadHandle {
              origin,
              sender,
          };
@@ -40,7 +40,7 @@ index 8568fd6c975a46fde22e9955a69ab2e2f038d310..b6955f367112c0f206cf0080d5b2e8ca
          receiver
      }
  
-@@ -48,12 +54,18 @@ impl ClientStorageThreadHandle {
+@@ -77,12 +83,18 @@ impl ClientStorageThreadHandle {
          name: String,
      ) -> GenericReceiver<Result<(PathBuf, bool), String>> {
          let (sender, receiver) = generic_channel::channel().unwrap();
@@ -60,7 +60,7 @@ index 8568fd6c975a46fde22e9955a69ab2e2f038d310..b6955f367112c0f206cf0080d5b2e8ca
          receiver
      }
  
-@@ -63,12 +75,18 @@ impl ClientStorageThreadHandle {
+@@ -92,12 +104,18 @@ impl ClientStorageThreadHandle {
          name: String,
      ) -> GenericReceiver<Result<(), String>> {
          let (sender, receiver) = generic_channel::channel().unwrap();

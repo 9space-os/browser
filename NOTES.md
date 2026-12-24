@@ -1181,3 +1181,69 @@ IndexedDB connections. Until then the one fix that matters here is carried as a 
   (servoshell in wsys) up, realweb 30/30 Complete, no panic/watchdog. Console errors as
   on 2026-12-09, and heise's new UpScore script with a selector missing its `]` (a
   SyntaxError in any browser).
+
+## 2026-12-24: the nightly of 2026-12-23 (SpiderMonkey 153.9)
+
+### The pin
+
+- Nightly 2026-12-23: servo 2dad8461e431df82690751b9b186a009b6071150, 291 commits past
+  98196ad7. Why now: Servo's lock takes SpiderMonkey 153.9 (a security update).
+- stylo 231ee85f1069496d2f00133776692c2101f7fc7a (0.26.0); was d363b078.
+- mozjs 0e3045b491a3ffbced60496875e97e8cf867e30b (tag mozjs-sys-v153.9.0-1, mozjs 0.29.2);
+  was a6014853.
+- The archives' sha256: servo 6700c4ce862d35c25200175a35e7547c1b974e6b6e3b2748190175f70f703480,
+  stylo 82bed7291d4b8b738b10132a624239948975414085fe4c88f3f0fea4773e7a99,
+  mozjs 919d0102374ebb4e804fbb231e18bc007165949dd4e2446bcfd0b6c00dcbb557.
+
+### Rebase decisions
+
+- Unchanged: the 9 mozjs patches, the stylo patch, all servo patches not named here.
+- 0003 (fonts' Cargo.toml): merged three-way, the same intent.
+- 0015: HarfBuzz is gone upstream (harfrust always), so the features harfrust/harfbuzz go
+  from servoshell's, servoshot's Cargo.toml and build.sh. Upstream's new XR window code in
+  desktop/headed_window.rs did not build without the feature webxr (ours is without): import,
+  field, initialiser, handle_xr_window_event and impl XRWindow are behind it now.
+- 0023: decoding.rs' code is default_image_codec.rs now; 0027: client_storage.rs is
+  client_storage/mod.rs; the same changes there.
+- 0029 (scrollbars): upstream splits the root transform into a HiDPI and a pinch zoom
+  frame; the bars hang in the inner one. PaintHitTestResult has a touch_action: Auto.
+- Gone: 0038 (cookie Domain; upstream #49279 is in). 0034 and 0037 (the lock) are one new
+  patch, the last: 36 patches (0034 prefs.json, 0035 storage exit order, 0036 the lock).
+- The lock's pins (to the toolchain's patched versions, or what these need): cc 1.13.0 ->
+  1.12.0, filetime 0.2.30 -> 0.2.29, getrandom 0.4.1 -> 0.4.3, hyper-util 0.1.22 -> 0.1.21,
+  ipc-channel 0.23.2 -> 0.23.1, libloading 0.9.1 -> 0.9.0, mio 1.2.5 -> 1.2.1, tar 0.4.47 ->
+  0.4.46, tokio 1.54.2 -> 1.54.1. No open RustSec advisory for the pinned versions.
+- tests/jsrun: mozjs =0.29.2, its lock started from Servo's (with the old version cargo took
+  the registry's 153.8, without our patches, and said nothing).
+
+### Built and tested
+
+- md5: servoshot dff78d418c134fb48af2626304a22ab4, servoshell a2fde521a61b622fa031a5bdd18f6c1c,
+  webfs-rs f41db68e7b136a1ef1141ee4f672efd8, jsrun bfda8a9970c94b66cd46b5f9a8f20447.
+- Guest (CACHE/browser/runs/up-20261223): idb 11 ok, wasm and jswasm 0 failed, locale 14:00 MESZ
+  and de-DE, features as on 2026-12-08, webfskind 4 ok, clipfallback 3 ok, input all ok
+  with the scrollbar drags, realweb 30/30 complete and painted, no panic, no watchdog.
+- A/B against the build of 2026-12-16 (runs/ab-20261224-1743, seconds to Complete, mean of 10):
+
+  | site | new | old |
+  |---|---|---|
+  | wp-hauptseite | 2.49 | 1.97 |
+  | wp-plan9 | 2.02 | 2.15 |
+  | tagesschau | 4.24 | 5.08 |
+  | heise | 10.27 | 4.81 |
+  | github | 15.98 (one load of 114 s) | 4.62 |
+  | mdn | 4.50 | 4.62 |
+  | all | 6.58 (median 4.24) | 3.87 (median 4.03) |
+
+  Above the 10 % limit, by two sites; without heise and the one 114 s load: 3.63 against
+  3.69 (without heise).
+- heise: "Complete" means something else now. Until this nightly script reported it when the
+  document's readiness became complete, before the load event; now the constellation
+  reports it when the load is finished, after the load event's handlers. heise's handlers run
+  for seconds. Five loads each with tests/netlog.rc (runs/heise-20261223): the page's own requests
+  come at the same time in both builds (consent dialog 4.8 / 5.2 s, mcp/ls.html after
+  the load work 8.6 / 9.0 s, new / old), only the report moved. Times to Complete
+  do not compare across this nightly on pages with long load handlers.
+- github's 114 s: HeadParsed only at 114.13 s, two requests in all: the wait was for the first
+  answer. One of the 180 loads, none in the earlier runs' logs; cause open
+  (webfs-rs sets no limit on the wait for an answer).

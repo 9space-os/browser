@@ -1671,6 +1671,10 @@ name = "cc"
 version = "1.12.0"
 
 [[patch.unused]]
+name = "cranelift-jit"
+version = "0.138.1"
+
+[[patch.unused]]
 name = "curl"
 version = "0.4.50"
 
@@ -1775,6 +1779,10 @@ name = "raw-window-handle"
 version = "0.6.2"
 
 [[patch.unused]]
+name = "region"
+version = "3.0.2"
+
+[[patch.unused]]
 name = "rustls-platform-verifier"
 version = "0.5.3"
 
@@ -1805,6 +1813,10 @@ version = "0.3.2"
 [[patch.unused]]
 name = "tar"
 version = "0.4.46"
+
+[[patch.unused]]
+name = "target-lexicon"
+version = "0.13.6"
 
 [[patch.unused]]
 name = "url"

@@ -78,10 +78,10 @@ index 6d332cbebf8ccf0ad2a0a0915f1ad4975e4d45dc..798ccab12eb6b6854eb98834463abf94
          let font_set_array_ptr = &mut font_set;
          let pattern = FcPatternCreate();
 diff --git a/components/net/connector.rs b/components/net/connector.rs
-index d13b910a3dbc5142400b2be4944ababe7babe9bb..091377d515f279297e0e5aa0bb623ae1314d3341 100644
+index 5de63d30afd1aff37fd674271ff12654ee55640a..841a68f55c159450915ee4b1613fde5f641aa258 100644
 --- a/components/net/connector.rs
 +++ b/components/net/connector.rs
-@@ -100,7 +100,7 @@ impl Service<Destination> for ServoHttpConnector {
+@@ -103,7 +103,7 @@ impl Service<Destination> for ServoHttpConnector {
      }
  }
  
@@ -90,7 +90,7 @@ index d13b910a3dbc5142400b2be4944ababe7babe9bb..091377d515f279297e0e5aa0bb623ae1
  
  #[derive(Clone)]
  pub struct InstrumentedConnector<T> {
-@@ -583,6 +583,8 @@ impl rustls::client::danger::ServerCertVerifier for CertificateVerificationOverr
+@@ -618,6 +618,8 @@ impl rustls::client::danger::ServerCertVerifier for CertificateVerificationOverr
  }
  
  pub type BoxedBody = BoxBody<Bytes, hyper::Error>;
@@ -158,10 +158,10 @@ index 23669ba2c0c85b3fbd40107b69a08bab94ed636d..b90362c87e9cd6d3087153088fafc581
              body,
              is_secure_scheme,
 diff --git a/components/net/http_loader.rs b/components/net/http_loader.rs
-index f35fc8df6e9ddeb0361501762bf98bb143c9e019..daa407004524b3c08bdb87cc4e17f57ce43341f7 100644
+index c3c91d5b2d06486bb122593482fd7be999a691d4..4eb05a985c55721932dbf27e83a46510a5c4b3e7 100644
 --- a/components/net/http_loader.rs
 +++ b/components/net/http_loader.rs
-@@ -687,8 +687,26 @@ async fn obtain_response(
+@@ -688,8 +688,26 @@ async fn obtain_response(
          .timing_info
          .set_attribute(ResourceAttribute::RequestStart);
  
@@ -189,7 +189,7 @@ index f35fc8df6e9ddeb0361501762bf98bb143c9e019..daa407004524b3c08bdb87cc4e17f57c
          .and_then(move |res| {
              // TODO(#21271) response_start: immediately after receiving first byte of response
              #[cfg(feature = "devtools")]
-@@ -733,19 +751,12 @@ async fn obtain_response(
+@@ -734,19 +752,12 @@ async fn obtain_response(
              };
  
              future::ready(Ok((

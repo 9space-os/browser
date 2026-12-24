@@ -21,8 +21,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  components/paint/lib.rs              |   1 +
  components/paint/painter.rs          | 128 ++++++++++++-
  components/paint/scrollbars.rs       | 259 +++++++++++++++++++++++++++
- components/paint/webview_renderer.rs | 159 +++++++++++++++-
- 4 files changed, 538 insertions(+), 9 deletions(-)
+ components/paint/webview_renderer.rs | 163 ++++++++++++++++-
+ 4 files changed, 541 insertions(+), 10 deletions(-)
  create mode 100644 components/paint/scrollbars.rs
 
 diff --git a/components/paint/lib.rs b/components/paint/lib.rs
@@ -38,19 +38,19 @@ index 80698f4fdffa5a3e7606adc4df2c4d833928dc4b..cfe5a516da561a952fb1457bc89cdbb8
  
  /// Data used to initialize the `Paint` subsystem.
 diff --git a/components/paint/painter.rs b/components/paint/painter.rs
-index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7d01f4c2e 100644
+index 7ff36dc3dd96f03d8a1be67cd9a86df6c0a50c9c..92f84e7dcc43b8b5860c586c67947fb2d1afd0c3 100644
 --- a/components/paint/painter.rs
 +++ b/components/paint/painter.rs
-@@ -53,7 +53,7 @@ use webrender_api::{
-     FontInstanceKey, FontInstanceOptions, FontInstancePlatformOptions, FontKey, FontVariation,
-     ImageData, ImageKey, NativeFontHandle, PipelineId as WebRenderPipelineId, PropertyBinding,
-     PropertyBindingKey, PropertyValue, ReferenceFrameKind, RenderReasons, SampledScrollOffset,
--    SpaceAndClipInfo, SpatialId, TransformStyle,
-+    SpaceAndClipInfo, SpatialId, TransformStyle, CommonItemProperties,
+@@ -50,7 +50,7 @@ use webrender_api::units::{
  };
- use wr_malloc_size_of::MallocSizeOfOps;
- 
-@@ -313,7 +313,7 @@ impl Painter {
+ use webrender_api::{
+     self, BuiltDisplayList, BuiltDisplayListDescriptor, ColorF, DirtyRect, DisplayListPayload,
+-    DocumentId, DynamicProperties, Epoch as WebRenderEpoch, ExternalScrollId, FontInstanceKey,
++    CommonItemProperties, DocumentId, DynamicProperties, Epoch as WebRenderEpoch, ExternalScrollId, FontInstanceKey,
+     FontInstanceOptions, FontInstancePlatformOptions, FontKey, FontVariation, ImageData, ImageKey,
+     NativeFontHandle, PipelineId as WebRenderPipelineId, PropertyBinding, PropertyBindingKey,
+     PropertyValue, ReferenceFrameKind, RenderReasons, SampledScrollOffset, SpaceAndClipInfo,
+@@ -314,7 +314,7 @@ impl Painter {
  
      pub(crate) fn perform_updates(&mut self) {
          let mut need_zoom = false;
@@ -59,7 +59,7 @@ index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7
              .webview_renderers
              .values_mut()
              .filter_map(|webview_renderer| {
-@@ -323,6 +323,10 @@ impl Painter {
+@@ -324,6 +324,10 @@ impl Painter {
                  scroll_result
              })
              .collect();
@@ -70,7 +70,7 @@ index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7
  
          let dynamic_properties_updated =
              self.web_content_animator.update(&self.webview_renderers) || need_zoom;
-@@ -648,7 +652,7 @@ impl Painter {
+@@ -650,7 +654,7 @@ impl Painter {
      fn add_dynamic_properties_to_transaction(&self, transaction: &mut Transaction) {
          transaction.reset_dynamic_properties();
          let colors = self.web_content_animator.values(&self.webview_renderers);
@@ -79,7 +79,7 @@ index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7
              .webview_renderers
              .values()
              .filter_map(|webview_renderer| {
-@@ -661,6 +665,24 @@ impl Painter {
+@@ -663,6 +667,24 @@ impl Painter {
                  })
              })
              .collect();
@@ -104,7 +104,7 @@ index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7
          transaction.append_dynamic_properties(DynamicProperties {
              transforms,
              floats: Vec::new(),
-@@ -668,6 +690,97 @@ impl Painter {
+@@ -670,6 +692,97 @@ impl Painter {
          });
      }
  
@@ -202,7 +202,7 @@ index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7
      /// Set the root pipeline for our WebRender scene to a display list that consists of an iframe
      /// for each visible top-level browsing context, applying a transformation on the root for
      /// pinch zoom, page zoom, and HiDPI scaling.
-@@ -729,6 +842,7 @@ impl Painter {
+@@ -744,6 +857,7 @@ impl Painter {
                  pipeline_id.into(),
                  true,
              );
@@ -210,7 +210,7 @@ index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7
          }
  
          let built_display_list = builder.end();
-@@ -793,7 +907,8 @@ impl Painter {
+@@ -808,7 +922,8 @@ impl Painter {
          }
  
          let mut transaction = Transaction::new();
@@ -220,7 +220,7 @@ index 622e6dd5349b0cd3e821eea4a149517755e9011b..b41aef0537bc5a6f5af2de9633ffb7b7
              self.add_dynamic_properties_to_transaction(&mut transaction);
          }
  
-@@ -1106,7 +1221,10 @@ impl Painter {
+@@ -1121,7 +1236,10 @@ impl Painter {
  
          let mut transaction = Transaction::new();
          let is_root_pipeline = Some(pipeline_id.into()) == webview_renderer.root_pipeline_id;
@@ -498,10 +498,10 @@ index 0000000000000000000000000000000000000000..f017fcd6623c7073b5cf160c917f6b41
 +    }
 +}
 diff --git a/components/paint/webview_renderer.rs b/components/paint/webview_renderer.rs
-index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba9e181027 100644
+index 4923e9b9e88eb422f9a6e64bb6ea0822c303897e..7c3a237fba532edc06c39e662fead4dbb6df9a37 100644
 --- a/components/paint/webview_renderer.rs
 +++ b/components/paint/webview_renderer.rs
-@@ -2,13 +2,14 @@
+@@ -2,14 +2,14 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
  
@@ -513,12 +513,13 @@ index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba
  use crossbeam_channel::Sender;
  use embedder_traits::{
 -    AnimationState, InputEvent, InputEventAndId, InputEventId, InputEventResult,
+-    PaintHitTestResult, Scroll, TouchAction, TouchEvent, TouchEventType, ViewportDetails,
 +    AnimationState, InputEvent, InputEventAndId, InputEventId, InputEventResult, MouseButton,
-+    MouseButtonAction,
-     PaintHitTestResult, Scroll, TouchEvent, TouchEventType, ViewportDetails, WebViewPoint,
-     WheelEvent,
++    MouseButtonAction, PaintHitTestResult, Scroll, TouchAction, TouchEvent, TouchEventType, ViewportDetails,
+     WebViewPoint, WheelEvent,
  };
-@@ -29,8 +30,8 @@ use servo_geometry::{DeviceIndependentPixel, FastLayoutTransform, au_rect_to_f32
+ use euclid::{Box2D, Rect, Scale, Size2D, Vector2D};
+@@ -29,8 +29,8 @@ use servo_geometry::{DeviceIndependentPixel, FastLayoutTransform, au_rect_to_f32
  use style_traits::CSSPixel;
  use webrender::RenderApi;
  use webrender_api::units::{
@@ -529,15 +530,15 @@ index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba
  };
  use webrender_api::{DocumentId, ExternalScrollId, PropertyBindingKey, ScrollLocation};
  
-@@ -39,6 +40,7 @@ use crate::painter::Painter;
+@@ -39,6 +39,7 @@ use crate::painter::Painter;
  use crate::pinch_zoom::PinchZoom;
  use crate::pipeline_details::PipelineDetails;
  use crate::refresh_driver::BaseRefreshDriver;
 +use crate::scrollbars::{self, Axis, Drag, Placement, Scrollbar};
  use crate::touch::{
-     PanPolicyInput, PendingTouchInputEvent, TouchHandler, TouchIdMoveTracking, TouchMoveAllowed,
-     TouchSequenceState,
-@@ -104,6 +106,13 @@ pub(crate) struct WebViewRenderer {
+     MoveDispatch, PanPolicyInput, PendingTouchInputEvent, TouchHandler, TouchIdMoveTracking,
+     TouchMoveAllowed, TouchSequenceState,
+@@ -104,6 +105,13 @@ pub(crate) struct WebViewRenderer {
      /// but are waiting for processing. When they are handled by script, they may trigger
      /// scroll events depending on whether `preventDefault()` was called on the event.
      pending_wheel_events: FxHashMap<InputEventId, WheelEvent>,
@@ -551,7 +552,7 @@ index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba
      /// Touch input state machine
      touch_handler: TouchHandler,
      /// "Desktop-style" zoom that resizes the viewport to fit the window.
-@@ -160,6 +169,10 @@ impl WebViewRenderer {
+@@ -160,6 +168,10 @@ impl WebViewRenderer {
              touch_handler: TouchHandler::new(webview_id),
              pending_scroll_zoom_events: Default::default(),
              pending_wheel_events: Default::default(),
@@ -562,7 +563,7 @@ index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba
              page_zoom: DEFAULT_PAGE_ZOOM,
              pinch_zoom: PinchZoom::new(rect),
              hidpi_scale_factor: Scale::new(hidpi_scale_factor.0),
-@@ -483,6 +496,11 @@ impl WebViewRenderer {
+@@ -483,6 +495,11 @@ impl WebViewRenderer {
          repaint_reason: &Cell<RepaintReason>,
          event_and_id: InputEventAndId,
      ) -> bool {
@@ -574,8 +575,8 @@ index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba
          if let InputEvent::Touch(touch_event) = event_and_id.event {
              return self.on_touch_event(render_api, repaint_reason, touch_event, event_and_id.id);
          }
-@@ -1209,6 +1227,139 @@ impl WebViewRenderer {
-         }
+@@ -1225,6 +1242,142 @@ impl WebViewRenderer {
+         LayoutTransform::from_untyped(&self.pinch_zoom.transform().to_untyped().to_3d())
      }
  
 +    /// 9space: the origin of the root pipeline's iframe in the WebView's reference frame
@@ -704,6 +705,7 @@ index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba
 +                pipeline_id: bar.pipeline_id,
 +                point_in_viewport: Default::default(),
 +                external_scroll_id: bar.external_id,
++                touch_action: TouchAction::Auto,
 +            },
 +            external_scroll_id: bar.external_id,
 +            offset: new_offset,
@@ -711,6 +713,8 @@ index c509a1eef2dfcaaaab5a5dad3aaefc40d0703558..bd4e1782a250d1e023a54e88346a9bba
 +        self.send_scroll_positions_to_layout_for_pipeline(bar.pipeline_id, bar.external_id);
 +    }
 +
-     /// Get the transform from page to device pixels of this [`WebViewRenderer`]
-     /// incorporating the device pixel ratio, page zoom, and pinch zoom.
++    /// Get the transform from page to device pixels of this [`WebViewRenderer`]
++    /// incorporating the device pixel ratio, page zoom, and pinch zoom.
      pub(crate) fn root_transform(&self) -> LayoutTransform {
+         let pinch_zoom_transform = self.pinch_zoom.transform().to_untyped();
+         let device_pixels_per_page_pixel_not_including_pinch_zoom = self

@@ -19,7 +19,7 @@ drives (no file then).
  3 files changed, 102 insertions(+), 3 deletions(-)
 
 diff --git a/ports/servoshell/desktop/app.rs b/ports/servoshell/desktop/app.rs
-index 525003222a710cff6f02161ef0305fc30195dba4..4894542c015787095e7e1e24ce4d4593337c577b 100644
+index ad8561602576d2fd2e8b04715972c026c86d85d2..9584d04367859513f2d34a63339c3ff1e58a82c9 100644
 --- a/ports/servoshell/desktop/app.rs
 +++ b/ports/servoshell/desktop/app.rs
 @@ -89,6 +89,11 @@ impl App {
@@ -35,7 +35,7 @@ index 525003222a710cff6f02161ef0305fc30195dba4..4894542c015787095e7e1e24ce4d4593
  
          #[cfg(feature = "webxr")]
 diff --git a/ports/servoshell/prefs.rs b/ports/servoshell/prefs.rs
-index 209b3c0310096f06725fb10afe120ba538fb3105..d85c9b88310f7263f9f68b63e30f7d50d364af44 100644
+index f7dfb89d740d62ef11e95984c2829fa24b1d35ee..84597a5f6084ee5189296a9f339e302feb3f2ee8 100644
 --- a/ports/servoshell/prefs.rs
 +++ b/ports/servoshell/prefs.rs
 @@ -9,6 +9,8 @@ use std::fs::{self, read_to_string};
@@ -66,15 +66,15 @@ index 209b3c0310096f06725fb10afe120ba538fb3105..d85c9b88310f7263f9f68b63e30f7d50
      /// Log filter given in the `log_filter` spec as a String, if any.
      /// If a filter is passed, the logger should adjust accordingly.
      #[cfg(target_env = "ohos")]
-@@ -137,6 +144,7 @@ impl Default for ServoShellPreferences {
+@@ -140,6 +147,7 @@ impl Default for ServoShellPreferences {
              #[cfg(target_env = "ohos")]
              log_to_file: false,
              experimental_preferences_enabled: false,
 +            user_prefs_file: None,
              memory_output: false,
-         }
-     }
-@@ -214,6 +222,85 @@ fn get_preferences(prefs_files: &[PathBuf], config_dir: &Option<PathBuf>) -> Pre
+             #[cfg(feature = "storage-sql-conformance")]
+             check_storage_sql_conformance: false,
+@@ -219,6 +227,85 @@ fn get_preferences(prefs_files: &[PathBuf], config_dir: &Option<PathBuf>) -> Pre
      preferences
  }
  
@@ -160,7 +160,7 @@ index 209b3c0310096f06725fb10afe120ba538fb3105..d85c9b88310f7263f9f68b63e30f7d50
  fn read_prefs_file<P: AsRef<Path>>(path: P) -> HashMap<String, PrefValue> {
      read_prefs_map(&read_to_string(path).expect("Error opening user prefs"))
  }
-@@ -749,6 +836,10 @@ fn parse_arguments_helper(args_without_binary: Args) -> ArgumentParsingResult {
+@@ -764,6 +851,10 @@ fn parse_arguments_helper(args_without_binary: Args) -> ArgumentParsingResult {
          userscripts_directory: cmd_args.userscripts,
          user_stylesheets: cmd_args.user_stylesheet,
          experimental_preferences_enabled: cmd_args.enable_experimental_web_platform_features,
@@ -172,10 +172,10 @@ index 209b3c0310096f06725fb10afe120ba538fb3105..d85c9b88310f7263f9f68b63e30f7d50
          log_filter: cmd_args.log_filter.or_else(|| {
              (!preferences.log_filter.is_empty()).then(|| preferences.log_filter.clone())
 diff --git a/ports/servoshell/running_app_state.rs b/ports/servoshell/running_app_state.rs
-index d89272711b0b5dc9c29084df086b258d86fc44d6..3dd86d5d354d5f943190368bbd1d0a8b29f8a2b7 100644
+index 45f78ae394c5b36e71705da56dc166d65b4773b8..4893b95e420beaae8d39240612d035f1cd3032e9 100644
 --- a/ports/servoshell/running_app_state.rs
 +++ b/ports/servoshell/running_app_state.rs
-@@ -423,9 +423,12 @@ impl RunningAppState {
+@@ -436,9 +436,12 @@ impl RunningAppState {
          if old_value == new_value {
              return;
          }

@@ -14,10 +14,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/components/config/prefs.rs b/components/config/prefs.rs
-index dac401ada0ebe92d524f2fd5d634e6a94c4f5328..dba990b7fa544a7708c5a81f1146223e41d980f4 100644
+index 6a1bfde937650a9e73f8a00d5763040227bec3bf..5779cc8de368d37974e3e0f1eb40f36e3c8f7f20 100644
 --- a/components/config/prefs.rs
 +++ b/components/config/prefs.rs
-@@ -499,7 +499,10 @@ impl Preferences {
+@@ -501,7 +501,10 @@ impl Preferences {
              dom_geolocation_test_longitude: -12.3111,
              dom_geolocation_test_speed: 0.0,
              dom_wakelock_enabled: false,
